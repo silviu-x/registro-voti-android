@@ -1,4 +1,4 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="privacy_controller">Titolare del trattamento: gestore di Registro Voti. Email per le richieste privacy: https://github.com/silviu-x</string>
+    <string name="privacy_controller">Per le richieste sulla privacy puoi contattare il gestore tramite il profilo pubblico https://github.com/silviu-x.</string>
 </resources>
