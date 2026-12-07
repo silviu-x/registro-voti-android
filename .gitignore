@@ -7,3 +7,15 @@ app/google-services.json
 *.jks
 *.keystore
 *.hprof
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.pem
+keystore.properties
+signing.properties
+key.properties
+client_secret*.json
+service-account*.json
+serviceAccount*.json

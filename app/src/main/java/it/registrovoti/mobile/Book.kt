@@ -1,6 +1,8 @@
 package it.registrovoti.mobile
 
 import java.time.LocalDate
+import java.io.InputStream
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.math.abs
 
@@ -34,6 +36,17 @@ typealias Data = Map<String,Any>
 typealias Change = (Data) -> Data
 typealias Commit = (Change, (String?) -> Unit) -> Unit
 
+internal fun InputStream.readBounded(limit:Int,message:String):ByteArray {
+    val output=ByteArrayOutputStream()
+    val buffer=ByteArray(8192)
+    while(true) {
+        val count=read(buffer,0,minOf(buffer.size,limit-output.size()+1))
+        if(count<0) return output.toByteArray()
+        require(count<=limit-output.size()) { message }
+        output.write(buffer,0,count)
+    }
+}
+
 fun emptyBook():Data {
     val today = LocalDate.now()
     val end = today.year + if(today.monthValue>=9) 1 else 0
@@ -41,17 +54,21 @@ fun emptyBook():Data {
         "settings" to mapOf("cutoff" to "$end-01-31","mode" to "subjects"))
 }
 
-fun changeGrade(old: Map<*,*>?, name:String, score:Pair<Double,String>, day:LocalDate, type:String, note:String):Change {
-    val id=old?.get("id") ?: UUID.randomUUID().toString()
-    return { book ->
+fun changeGrade(old: Map<*,*>?, name:String, score:Pair<Double,String>, day:LocalDate, type:String, note:String,
+    attemptId:String=UUID.randomUUID().toString(), createdAt:Long=System.currentTimeMillis()):Change {
+    val id=old?.get("id") ?: attemptId
+    return change@{ book ->
         val names=subjects(book).toMutableList()
         val canonical=names.firstOrNull { it.equals(name,true) } ?: name.also { names.add(it) }
         val original=grades(book)
-        require(old==null || original.any { it==old }) { "Il voto è cambiato. Riaprilo." }
+        val entry=mapOf("id" to id,"subject" to canonical,"value" to score.first,"label" to score.second,
+            "date" to day.toString(),"type" to type,"note" to note,"ts" to (old?.get("ts") ?: createdAt))
+        val current=original.find { it["id"]==id }
+        if (current==entry) return@change book
+        require(old==null || current==old) { "Il voto è cambiato. Riaprilo." }
         val entries=original.filterNot { it["id"]==id || (book["demo"]==true && it["demo"]==true) }.toMutableList()
         require(names.size<=60 && entries.size<500) { "Limite di materie o voti raggiunto" }
-        entries.add(mapOf("id" to id,"subject" to canonical,"value" to score.first,"label" to score.second,
-            "date" to day.toString(),"type" to type,"note" to note,"ts" to (old?.get("ts") ?: System.currentTimeMillis())))
+        entries.add(entry)
         book+mapOf("subjects" to names,"grades" to entries,"demo" to false)
     }
 }
@@ -76,6 +93,9 @@ fun readBackup(text:String):Data {
         val g=it as Map<*,*>
         require(ids.add(g["id"] as String) && g["subject"] in names && (g["value"] as Number).toDouble() in 2.0..10.0)
         LocalDate.parse(g["date"] as String)
+        require(g["label"]==null || g["label"] is String)
+        require(g["note"]==null || g["note"] is String)
+        require(g["type"]==null || g["type"] is String)
     }
     return book.filterKeys { it in emptyBook().keys }
 }

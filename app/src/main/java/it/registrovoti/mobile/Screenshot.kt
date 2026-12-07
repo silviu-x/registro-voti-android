@@ -7,6 +7,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -150,11 +153,14 @@ private fun structuredRows(bitmap:android.graphics.Bitmap,text:Text,names:List<S
 internal fun ScreenshotDialog(book:Data,commit:Commit,close:()->Unit,done:(Int)->Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
-    val rows=remember { mutableStateListOf<Draft>() }
+    val rows=rememberSaveable(saver=listSaver<SnapshotStateList<Draft>,String>(
+        save={ rows -> rows.flatMap { listOf(it.subject,it.raw,it.day,it.type) } },
+        restore={ fields -> fields.chunked(4).map { Draft(it[0],it[1],it[2],it[3]) }.toMutableStateList() }
+    )) { mutableStateListOf<Draft>() }
     val reasons=duplicateReasons(book,rows)
     val visible=rows.indices.filter { reasons[it].isEmpty() }
     val fresh=visible.size
-    var emptyPopup by remember { mutableStateOf(false) }
+    var emptyPopup by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(reasons) {
         if(reasons.any { it.isNotEmpty() } && duplicateReasons(book,rows)==reasons){
             for(i in reasons.indices.reversed()) if(reasons[i].isNotEmpty())rows.removeAt(i)
@@ -163,7 +169,7 @@ internal fun ScreenshotDialog(book:Data,commit:Commit,close:()->Unit,done:(Int)-
     }
     var busy by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Scegli una schermata ritagliata sui voti. La lettura avviene sul dispositivo.") }
+    var message by rememberSaveable { mutableStateOf("Scegli una schermata ritagliata sui voti. La lettura avviene sul dispositivo.") }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if(uri!=null) scope.launch {
             busy=true
@@ -171,13 +177,18 @@ internal fun ScreenshotDialog(book:Data,commit:Commit,close:()->Unit,done:(Int)-
             message="Lettura dello screenshot…"
             try {
                 val bitmap=withContext(Dispatchers.IO) {
+                    val bytes=requireNotNull(context.contentResolver.openInputStream(uri)).use {
+                        it.readBounded(16*1024*1024,"Lo screenshot supera 16 MiB.")
+                    }
                     val bounds=android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds=true }
-                    context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it,null,bounds) }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+                    require(bounds.outWidth>0 && bounds.outHeight>0) { "Immagine non leggibile." }
+                    require(bounds.outWidth.toLong()*bounds.outHeight<=40_000_000L) { "Lo screenshot supera 40 megapixel. Ritaglialo e riprova." }
                     val options=android.graphics.BitmapFactory.Options().apply {
                         while(maxOf(bounds.outWidth,bounds.outHeight)/inSampleSize.coerceAtLeast(1)>4096)
                             inSampleSize=inSampleSize.coerceAtLeast(1)*2
                     }
-                    context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it,null,options) }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
                         ?: error("Immagine non leggibile")
                 }
                 val input=InputImage.fromBitmap(bitmap,0)
@@ -205,7 +216,9 @@ internal fun ScreenshotDialog(book:Data,commit:Commit,close:()->Unit,done:(Int)-
                     }
                 }.addOnFailureListener { busy=false;message="Lettura non riuscita. Prova un altro screenshot." }
                  .addOnCompleteListener { reader.close() }
-            } catch(e:Exception) { busy=false;message="Immagine non leggibile. Scegli uno screenshot PNG o JPEG." }
+            } catch(e:kotlin.coroutines.cancellation.CancellationException) { throw e }
+              catch(e:IllegalArgumentException) { busy=false;message=e.message ?: "Immagine non leggibile." }
+              catch(e:Exception) { busy=false;message="Immagine non leggibile. Scegli uno screenshot PNG o JPEG." }
         }
     }
     AlertDialog(onDismissRequest={if(!saving) close()},title={Text("Importa da screenshot")},text={

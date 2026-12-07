@@ -50,11 +50,13 @@ import androidx.credentials.*
 import com.google.android.libraries.identity.googleid.*
 import com.google.firebase.auth.*
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private val drafts by lazy { androidx.lifecycle.ViewModelProvider(this)[Drafts::class.java] }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -114,7 +116,7 @@ class MainActivity : ComponentActivity() {
                 })
         } else Box(screen) {
             key(account?.uid) {
-                Register(account?.uid) { guest=false; auth.signOut() }
+                Register(account?.uid, drafts) { guest=false; auth.signOut() }
             }
         }
     }
@@ -129,19 +131,20 @@ internal fun saveGuestBook(editor: SharedPreferences.Editor, data: Data) {
 }
 
 @Composable
-private fun Register(uid: String?, logout: () -> Unit) {
+private fun Register(uid: String?, drafts: Drafts, logout: () -> Unit) {
     val ref = remember(uid) { uid?.let { FirebaseFirestore.getInstance().collection("users").document(it) } }
     val context=androidx.compose.ui.platform.LocalContext.current
     val prefs=remember {context.getSharedPreferences("registro-native",0)}
     fun localBook():Data = prefs.getString("guest",null)?.let(::readBackup) ?: context.resources.openRawResource(R.raw.registro_demo).bufferedReader().use { readBackup(it.readText()) }
     var book by remember { mutableStateOf<Map<String,Any>?>(null) }
     var status by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf(false) }
+    val draft = drafts.grades[uid]
+    val editing = draft != null
     var cached by remember { mutableStateOf(true) }
     DisposableEffect(ref) {
         if(ref==null) book=localBook()
         val listener = ref?.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot,error ->
-            if (error != null) { status = error.localizedMessage.orEmpty(); book = null }
+            if (error != null) { status = error.localizedMessage.orEmpty() }
             else if (snapshot != null) { cached=snapshot.metadata.isFromCache; book=snapshot.data ?: emptyBook() }
         }
         onDispose { listener?.remove() }
@@ -170,18 +173,24 @@ private fun Register(uid: String?, logout: () -> Unit) {
         } else FirebaseFirestore.getInstance().runTransaction { tx ->
             val current=tx.get(ref).data ?: emptyBook()
             require((current["v"] as? Number)?.toInt()==1)
-            tx.set(ref,change(current)+("savedAt" to System.currentTimeMillis()))
+            val next=change(current)
+            if(next!==current) tx.set(ref,next+("savedAt" to System.currentTimeMillis()))
             true
-        }.addOnSuccessListener{done(null)}.addOnFailureListener{done(it.localizedMessage ?: "Salvataggio fallito")}
+        }.addOnSuccessListener{done(null)}.addOnFailureListener {
+            done(when ((it as? FirebaseFirestoreException)?.code) {
+                FirebaseFirestoreException.Code.UNAVAILABLE, FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+                    "Connessione interrotta. Riprova il salvataggio."
+                else -> it.localizedMessage ?: "Salvataggio fallito. Riprova."
+            })
+        }
     }
     val savedNotice = remember { SnackbarHostState() }
     val noticeScope = rememberCoroutineScope()
-    var selected by remember { mutableStateOf<Map<*,*>?>(null) }
     var removing by remember { mutableStateOf<Map<*,*>?>(null) }
     var subjectFilter by rememberSaveable { mutableStateOf("Tutte") }
     var typeFilter by rememberSaveable { mutableStateOf("Tutte") }
     var detail by rememberSaveable { mutableStateOf("") }
-    fun edit(row:Map<*,*>?) { selected=row; editing=true; status="" }
+    fun edit(row:Map<*,*>?) { if(draft==null) drafts.grades[uid]=GradeDraft(row,subjects(data).firstOrNull().orEmpty()); status="" }
     removing?.let { row -> Confirm("Eliminare questo voto?",{removing=null}) {
         removing=null
         commit({ current ->
@@ -442,73 +451,77 @@ private fun Register(uid: String?, logout: () -> Unit) {
             }
         }
     }
-    var importing by remember(uid) { mutableStateOf(false) }
+    var importing by rememberSaveable(uid) { mutableStateOf(false) }
     if(importing) ScreenshotDialog(data,commit,{importing=false}) { count ->
         importing=false
         noticeScope.launch { savedNotice.showSnackbar("$count voti importati") }
     }
-    if(editing) {
-        var saving by remember { mutableStateOf(false) }
-        var another by remember { mutableStateOf(false) }
-        var formKey by remember {mutableIntStateOf(0)}
-        androidx.compose.ui.window.Dialog(onDismissRequest={if(!saving) editing=false}) {
+    if(draft!=null && !importing) {
+        fun dismiss() {
+            if(draft.saving) return
+            if(draft.dirty) draft.discard=true else drafts.grades.remove(uid)
+        }
+        androidx.compose.ui.window.Dialog(onDismissRequest=::dismiss) {
             Surface(shape=RoundedCornerShape(20.dp)) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    Text(if(selected==null) "Nuovo voto" else "Modifica voto",style=MaterialTheme.typography.titleLarge)
-                    AnimatedVisibility(status.isNotEmpty()) { Text(status) }
-                    if(selected==null) Button(enabled=!saving,onClick={editing=false;importing=true},
+                    Text(if(draft.previous==null) "Nuovo voto" else "Modifica voto",style=MaterialTheme.typography.titleLarge)
+                    if(draft.message.isNotEmpty()) Text(draft.message)
+                    if(draft.previous==null) Button(enabled=!draft.saving,onClick={importing=true},
                         modifier=Modifier.fillMaxWidth().padding(vertical=8.dp).heightIn(min=54.dp)) {
                         Text("Importa da screenshot",style=MaterialTheme.typography.titleMedium)
                     }
-                    if(selected==null) Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=another,onCheckedChange={another=it});Text("Inserisci un altro voto dopo il salvataggio")}
-                    key(formKey){ EnterScreen { GradeForm(subjects(data),selected,onCancel={editing=false},onSave={name,score,date,type,note,done ->
-                        saving=true; status=""
-                        commit(changeGrade(selected,name,score,date,type,note)){ error ->
-                            saving=false;done()
+                    if(draft.previous==null) Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=draft.another,onCheckedChange={draft.another=it},enabled=!draft.saving);Text("Inserisci un altro voto dopo il salvataggio")}
+                    GradeForm(subjects(data),draft,onCancel=::dismiss,onSave={score,date ->
+                        if(draft.saving) return@GradeForm
+                        draft.saving=true
+                        draft.message=""
+                        commit(changeGrade(draft.previous,draft.name.trim(),score,date,draft.type,draft.note,draft.id,draft.createdAt)){ error ->
+                            draft.saving=false
                             if (error == null) {
-                                editing = another
-                                formKey++
-                                if (another) status = "Voto salvato"
+                                drafts.grades.remove(uid)
+                                if (draft.another) drafts.grades[uid]=GradeDraft(null,draft.name).also {
+                                    it.another=true
+                                    it.message="Voto salvato"
+                                }
                                 else noticeScope.launch {
                                     savedNotice.currentSnackbarData?.dismiss()
                                     savedNotice.showSnackbar("Voto salvato")
                                 }
-                            } else status = error
+                            } else draft.message = error
                         }
-                    }) } }
+                    })
                 }
             }
         }
+        if(draft.discard) AlertDialog(
+            onDismissRequest={draft.discard=false},
+            title={Text("Scartare la bozza?")},
+            confirmButton={TextButton(onClick={drafts.grades.remove(uid)}){Text("Scarta")}},
+            dismissButton={TextButton(onClick={draft.discard=false}){Text("Continua a scrivere")}}
+        )
     }
 }
 
 @Composable
-private fun GradeForm(names: List<String>, initial:Map<*,*>?, onCancel: ()->Unit,
-    onSave: (String,Pair<Double,String>,LocalDate,String,String,()->Unit)->Unit) {
-    var name by remember { mutableStateOf(initial?.get("subject")?.toString() ?: names.firstOrNull().orEmpty()) }
-    var raw by remember { mutableStateOf(initial?.get("label")?.toString() ?: initial?.get("value")?.toString().orEmpty()) }
-    var date by remember { mutableStateOf(initial?.get("date")?.toString() ?: LocalDate.now().toString()) }
-    var type by remember { mutableStateOf(initial?.get("type")?.toString() ?: types.first()) }
-    var note by remember { mutableStateOf(initial?.get("note")?.toString().orEmpty()) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
+private fun GradeForm(names: List<String>, draft:GradeDraft, onCancel: ()->Unit,
+    onSave: (Pair<Double,String>,LocalDate)->Unit) {
+    val busy=draft.saving
     Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Choice("Scegli materia",names) { name=it }
-        OutlinedTextField(name,{name=it},shape=RoundedCornerShape(16.dp),label={Text("Materia esistente o nuova")},singleLine=true)
-        OutlinedTextField(raw,{raw=it},shape=RoundedCornerShape(16.dp),label={Text("Voto, es. 7+ o 6/7")},singleLine=true)
-        OutlinedTextField(date,{date=it},shape=RoundedCornerShape(16.dp),label={Text("Data AAAA-MM-GG")},singleLine=true)
+        Choice("Scegli materia",names) { if(!busy) draft.name=it }
+        OutlinedTextField(draft.name,{draft.name=it},enabled=!busy,shape=RoundedCornerShape(16.dp),label={Text("Materia esistente o nuova")},singleLine=true)
+        OutlinedTextField(draft.raw,{draft.raw=it},enabled=!busy,shape=RoundedCornerShape(16.dp),label={Text("Voto, es. 7+ o 6/7")},singleLine=true)
+        OutlinedTextField(draft.date,{draft.date=it},enabled=!busy,shape=RoundedCornerShape(16.dp),label={Text("Data AAAA-MM-GG")},singleLine=true)
         Row(horizontalArrangement=Arrangement.spacedBy(2.dp)){listOf("−","+","½").forEach{suffix->
-            TextButton(modifier=Modifier.pressMotion(),onClick={val n=raw.takeWhile(Char::isDigit);if(n.isNotEmpty()) raw=if(raw==n+suffix)n else n+suffix}){Text(suffix)}
+            TextButton(enabled=!busy,modifier=Modifier.pressMotion(),onClick={val n=draft.raw.takeWhile(Char::isDigit);if(n.isNotEmpty()) draft.raw=if(draft.raw==n+suffix)n else n+suffix}){Text(suffix)}
         }}
-        Choice(type,types) { type=it }
-        OutlinedTextField(note,{note=it},shape=RoundedCornerShape(16.dp),label={Text("Nota")})
-        if (error.isNotBlank()) Text(error)
-        Row {
+        Choice(draft.type,types) { if(!busy) draft.type=it }
+        OutlinedTextField(draft.note,{draft.note=it},enabled=!busy,shape=RoundedCornerShape(16.dp),label={Text("Nota")})
+        Column {
             Button(modifier=Modifier.pressMotion(!busy),enabled=!busy,onClick={
-                val score=parseGrade(raw)
-                val day=runCatching { LocalDate.parse(date) }.getOrNull()
-                if (name.isBlank() || score==null || day==null) error="Controlla materia, voto (2–10) e data."
-                else { error=""; busy=true; onSave(name.trim(),score,day,type,note) { busy=false } }
+                val score=parseGrade(draft.raw)
+                val day=runCatching { LocalDate.parse(draft.date) }.getOrNull()
+                if (draft.name.isBlank() || score==null || day==null) draft.message="Controlla materia, voto (2–10) e data."
+                else onSave(score,day)
             }) { Text(if (busy) "Salvataggio…" else "Salva voto") }
             TextButton(modifier=Modifier.pressMotion(!busy),enabled=!busy,onClick=onCancel) { Text("Annulla") }
         }
