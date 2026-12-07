@@ -27,6 +27,14 @@ android {
     sourceSets.getByName("main").assets.setSrcDirs(emptyList<String>())
 }
 dependencies {
+    constraints {
+        implementation("com.google.protobuf:protobuf-javalite:3.25.5") {
+            because("GHSA-735f-pc8j-v9w8")
+        }
+        implementation("com.google.guava:guava:33.7.2-android") {
+            because("GHSA-xxph-c9ww-hj94")
+        }
+    }
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250107")
     implementation("com.google.mlkit:text-recognition:16.0.1")
