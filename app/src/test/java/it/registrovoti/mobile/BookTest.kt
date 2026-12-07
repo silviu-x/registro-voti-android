@@ -15,7 +15,7 @@ class BookTest {
         val sameGrade=changeGrade(null,"Matematica",8.0 to "8",date,"Scritto","nota","attempt-2",1)
         val both=sameGrade(written)
         assertEquals(2,grades(both).size)
-        val backedUp=readBackup(JSONObject(both).toString())
+        val backedUp=readBackup(JSONObject(both).toString(),checkFields=true)
         assertEquals(grades(both).map { it["id"] },grades(backedUp).map { it["id"] })
         assertEquals(both["settings"],backedUp["settings"])
     }

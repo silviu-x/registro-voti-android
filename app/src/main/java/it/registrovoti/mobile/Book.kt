@@ -78,7 +78,7 @@ private fun unpack(value:Any):Any = when(value) {
     is org.json.JSONArray -> (0 until value.length()).map { unpack(value.get(it)) }
     else -> value
 }
-fun readBackup(text:String):Data {
+fun readBackup(text:String, checkFields:Boolean=false):Data {
     val json=org.json.JSONObject(text)
     require(json.getInt("v")==1)
     val book=json.keys().asSequence().associateWith { unpack(json.get(it)) }
@@ -93,9 +93,11 @@ fun readBackup(text:String):Data {
         val g=it as Map<*,*>
         require(ids.add(g["id"] as String) && g["subject"] in names && (g["value"] as Number).toDouble() in 2.0..10.0)
         LocalDate.parse(g["date"] as String)
-        require(g["label"]==null || g["label"] is String)
-        require(g["note"]==null || g["note"] is String)
-        require(g["type"]==null || g["type"] is String)
+        if(checkFields) {
+            require(g["label"]==null || g["label"] is String)
+            require(g["note"]==null || g["note"] is String)
+            require(g["type"]==null || g["type"] is String)
+        }
     }
     return book.filterKeys { it in emptyBook().keys }
 }

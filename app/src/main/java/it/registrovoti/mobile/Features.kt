@@ -34,7 +34,7 @@ fun Backup(book:Data, commit:Commit, report:(String)->Unit) {
     }
     val open=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if(uri!=null) runCatching { requireNotNull(resolver.openInputStream(uri)).use { input ->
-            readBackup(input.readBounded(2*1024*1024,"Il backup supera 2 MiB.").decodeToString())
+            readBackup(input.readBounded(2*1024*1024,"Il backup supera 2 MiB.").decodeToString(),checkFields=true)
         } }.onSuccess {pending=it}.onFailure {report(it.message?.takeIf { message -> message=="Il backup supera 2 MiB." } ?: "Backup non valido")}
     }
     RegisterAction(onClick={save.launch("registro-voti-${LocalDate.now()}.json")}){Text("Scarica una copia JSON")}
