@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
                 Register(account?.uid, drafts) { guest=false; auth.signOut() }
             }
         }
+        UpdateNotice(canShow = !busy)
     }
 }
 

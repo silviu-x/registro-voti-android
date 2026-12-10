@@ -11,7 +11,9 @@
 
 ## Installazione
 
-Serve **Android 8.0 o successivo**. Apri la sezione **Releases** del repository, scegli la versione desiderata e scarica il file APK dagli **Assets**. Per la versione 2.1.6 il file si chiama `registro-2.1.6.apk`. Aprilo sul telefono e segui le istruzioni di Android.
+Serve **Android 8.0 o successivo**. Apri la sezione [Releases](https://github.com/silviu-x/registro-voti-android/releases/latest), scarica il file APK dagli **Assets** e aprilo sul telefono.
+
+Dalla **3.0.7**, l’app controlla all’apertura se su GitHub è disponibile una release stabile più recente. Funziona anche in modalità ospite. L’avviso apre la pagina da cui scaricare l’APK. Se hai una versione precedente, scarica manualmente la 3.0.7 o una versione successiva per iniziare a ricevere gli avvisi.
 
 **Se aggiorni dalla versione con WebView**, sincronizza i voti oppure esporta un backup JSON prima di installare la 2.1.6. Il nuovo registro ospite usa un archivio locale separato. Dopo l’aggiornamento accedi allo stesso account per recuperare i voti sincronizzati oppure importa il backup dalle impostazioni.
 
