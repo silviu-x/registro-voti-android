@@ -40,4 +40,21 @@ class BookTest {
             ByteArrayInputStream(byteArrayOf(1,2,3)).readBounded(2,"Troppo grande")
         }
     }
+
+    @Test fun deletingOneGradeKeepsAnIdenticalGradeWithAnotherIdAndSurvivesBackup() {
+        val first = mapOf("id" to "a", "subject" to "Matematica", "value" to 8.0, "date" to "2026-10-12")
+        val second = first + ("id" to "b")
+        val book = emptyBook() + ("grades" to listOf(first, second))
+        val delete = removeGrade(first)
+        val updated = delete(book)
+        assertEquals(listOf(second), grades(updated))
+        assertSame(updated, delete(updated))
+        assertEquals(listOf("b"), grades(readBackup(JSONObject(updated).toString(), checkFields=true)).map { it["id"] })
+        val persisted = book + ("grades" to listOf(first + ("value" to 8), second))
+        assertEquals(listOf(second), grades(delete(persisted)))
+        val changed = first + ("value" to 9.0)
+        assertThrows(IllegalArgumentException::class.java) {
+            delete(book + ("grades" to listOf(changed, second)))
+        }
+    }
 }

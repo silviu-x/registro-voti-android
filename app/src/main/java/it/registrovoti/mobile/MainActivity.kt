@@ -193,10 +193,12 @@ private fun Register(uid: String?, drafts: Drafts, logout: () -> Unit) {
     fun edit(row:Map<*,*>?) { if(draft==null) drafts.grades[uid]=GradeDraft(row,subjects(data).firstOrNull().orEmpty()); status="" }
     removing?.let { row -> Confirm("Eliminare questo voto?",{removing=null}) {
         removing=null
-        commit({ current ->
-            require(row in grades(current)){"Il voto è cambiato. Riaprilo."}
-            current+("grades" to grades(current).filterNot{it==row})
-        }){status=it ?: "Voto eliminato"}
+        commit(removeGrade(row)) { error ->
+            noticeScope.launch {
+                savedNotice.currentSnackbarData?.dismiss()
+                savedNotice.showSnackbar(error ?: "Voto eliminato")
+            }
+        }
     } }
     val today=LocalDate.now()
     val year=today.year - if(today.monthValue<9) 1 else 0
@@ -292,7 +294,7 @@ private fun Register(uid: String?, drafts: Drafts, logout: () -> Unit) {
                         item { BluePanel {
                             Text("Ultimi voti inseriti",fontWeight=FontWeight.Bold)
                             rows.sortedByDescending{(it["ts"] as? Number)?.toLong() ?: 0}.take(4).forEach{row->
-                                GradeLine(row, { edit(row) })
+                                GradeLine(row, { edit(row) }, { removing = row })
                             }
                         } }
                         item { BluePanel {
@@ -314,7 +316,7 @@ private fun Register(uid: String?, drafts: Drafts, logout: () -> Unit) {
                             }
                         }
                         items(rows.filter{(subjectFilter=="Tutte" || it["subject"]==subjectFilter) && (typeFilter=="Tutte" || it["type"]==typeFilter)}.sortedWith(compareByDescending<Map<*,*>> { it["date"].toString() }.thenByDescending { (it["ts"] as? Number)?.toLong() ?: 0L })) { row ->
-                            GradeLine(row, { edit(row) }, { removing = row })
+                            GradeLine(row, { edit(row) }, { removing = row }, showNote = true)
                         }
                     }
                     "Materie" -> {
@@ -326,7 +328,7 @@ private fun Register(uid: String?, drafts: Drafts, logout: () -> Unit) {
                                 AnimatedVisibility(detail==name){ Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                     SubjectDetails(entries)
                                     entries.sortedByDescending{it["date"].toString()}.forEach { row ->
-                                        GradeLine(row, { edit(row) })
+                                        GradeLine(row, { edit(row) }, { removing = row })
                                     }
                                 } }
                             }
