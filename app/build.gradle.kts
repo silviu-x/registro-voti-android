@@ -18,8 +18,8 @@ android {
         if (providers.gradleProperty("compactArm64").orNull == "true") {
             ndk { abiFilters += "arm64-v8a" }
         }
-        versionCode = 31
-        versionName = "3.0.6"
+        versionCode = 32
+        versionName = "3.0.7"
     }
     buildFeatures {
         compose = true
