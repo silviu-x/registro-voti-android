@@ -54,6 +54,19 @@ fun emptyBook():Data {
         "settings" to mapOf("cutoff" to "$end-01-31","mode" to "subjects"))
 }
 
+// JSON and Firestore can return the same grade numbers with different JVM types.
+private fun sameGradeRevision(current: Map<*, *>?, expected: Map<*, *>): Boolean {
+    if (current == null || current.keys != expected.keys) return false
+    return current.all { (key, value) ->
+        val old = expected[key]
+        when {
+            key == "value" && value is Number && old is Number -> value.toDouble() == old.toDouble()
+            key == "ts" && value is Number && old is Number -> value.toLong() == old.toLong()
+            else -> value == old
+        }
+    }
+}
+
 fun changeGrade(old: Map<*,*>?, name:String, score:Pair<Double,String>, day:LocalDate, type:String, note:String,
     attemptId:String=UUID.randomUUID().toString(), createdAt:Long=System.currentTimeMillis()):Change {
     val id=old?.get("id") ?: attemptId
@@ -64,13 +77,23 @@ fun changeGrade(old: Map<*,*>?, name:String, score:Pair<Double,String>, day:Loca
         val entry=mapOf("id" to id,"subject" to canonical,"value" to score.first,"label" to score.second,
             "date" to day.toString(),"type" to type,"note" to note,"ts" to (old?.get("ts") ?: createdAt))
         val current=original.find { it["id"]==id }
-        if (current==entry) return@change book
-        require(old==null || current==old) { "Il voto è cambiato. Riaprilo." }
+        if (sameGradeRevision(current,entry)) return@change book
+        require(old==null || sameGradeRevision(current,old)) { "Il voto è cambiato. Riaprilo." }
         val entries=original.filterNot { it["id"]==id || (book["demo"]==true && it["demo"]==true) }.toMutableList()
         require(names.size<=60 && entries.size<500) { "Limite di materie o voti raggiunto" }
         entries.add(entry)
         book+mapOf("subjects" to names,"grades" to entries,"demo" to false)
     }
+}
+
+internal fun removeGrade(row: Map<*, *>): Change = change@{ book ->
+    val id = row["id"]
+    require(id is String && id.isNotBlank()) { "Il voto non ha un identificativo valido." }
+    val entries = grades(book)
+    val matches = entries.filter { it["id"] == id }
+    if (matches.isEmpty()) return@change book
+    require(sameGradeRevision(matches.singleOrNull(), row)) { "Il voto è cambiato. Riaprilo." }
+    book + ("grades" to entries.filterNot { it["id"] == id })
 }
 
 private fun unpack(value:Any):Any = when(value) {

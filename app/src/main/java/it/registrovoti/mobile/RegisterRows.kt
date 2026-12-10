@@ -36,7 +36,7 @@ internal fun SubjectLine(name: String, average: String, caption: String, open: (
 }
 
 @Composable
-internal fun GradeLine(row: Map<*, *>, edit: () -> Unit, remove: (() -> Unit)? = null) {
+internal fun GradeLine(row: Map<*, *>, edit: () -> Unit, remove: () -> Unit, showNote: Boolean = false) {
     val raw = row["date"].toString()
     val day = remember(raw) { runCatching { LocalDate.parse(raw).format(dateFormat) }.getOrDefault(raw) }
     Row(registerRowModifier(edit).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -48,18 +48,16 @@ internal fun GradeLine(row: Map<*, *>, edit: () -> Unit, remove: (() -> Unit)? =
         Column(Modifier.weight(1f)) {
             Text(row["subject"].toString(), fontWeight = FontWeight.SemiBold)
             Text(listOfNotNull(day, row["type"]?.toString()).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-            if (remove != null) row["note"]?.toString()?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (showNote) row["note"]?.toString()?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
-        if (remove != null) {
-            var expanded by remember { mutableStateOf(false) }
-            Box {
-                IconButton(onClick = { expanded = true }) {
-                    Icon(androidx.compose.material.icons.Icons.Default.MoreVert, contentDescription = "Azioni voto")
-                }
-                DropdownMenu(expanded, { expanded = false }) {
-                    DropdownMenuItem(text = { Text("Modifica") }, onClick = { expanded = false; edit() })
-                    DropdownMenuItem(text = { Text("Elimina", color = MaterialTheme.colorScheme.error) }, onClick = { expanded = false; remove() })
-                }
+        var expanded by remember(row["id"]) { mutableStateOf(false) }
+        Box {
+            IconButton(onClick = { expanded = true }) {
+                Icon(androidx.compose.material.icons.Icons.Default.MoreVert, contentDescription = "Azioni voto")
+            }
+            DropdownMenu(expanded, { expanded = false }) {
+                DropdownMenuItem(text = { Text("Modifica") }, onClick = { expanded = false; edit() })
+                DropdownMenuItem(text = { Text("Elimina", color = MaterialTheme.colorScheme.error) }, onClick = { expanded = false; remove() })
             }
         }
     }
