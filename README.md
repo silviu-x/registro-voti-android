@@ -7,7 +7,7 @@
 - **Segui una materia nel tempo.** Inserisci, modifica o elimina i voti. Nel grafico puoi selezionare una prova per leggere la data, il voto e la media che avevi in quel momento.
 - **Calcola che voto ti serve.** Scegli una materia e la media che vuoi raggiungere. Il simulatore calcola il voto necessario e mostra come cambia il risultato se hai ancora più prove a disposizione.
 - **Organizza il registro.** Aggiungi le tue materie e imposta la data di fine del primo quadrimestre per consultare i voti del periodo che ti interessa.
-- **Scegli dove salvare i dati.** Il registro ospite funziona in locale. Con lo stesso account Firebase puoi ritrovare i voti anche sul sito. Per confermare le modifiche dell’account serve una connessione. Dalle impostazioni puoi esportare e importare un backup JSON.
+- **Scegli dove salvare i dati.** Il registro ospite funziona in locale. Con lo stesso account Firebase puoi ritrovare i voti anche sul sito. Puoi eliminare un voto già visibile anche offline. Android conserva la richiesta e la sincronizza per lo stesso account quando Firestore torna raggiungibile. Dalle impostazioni puoi esportare e importare un backup JSON.
 
 ## Installazione
 

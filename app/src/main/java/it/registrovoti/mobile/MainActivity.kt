@@ -49,8 +49,10 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.*
 import com.google.android.libraries.identity.googleid.*
 import com.google.firebase.auth.*
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.Locale
@@ -142,11 +144,16 @@ private fun Register(uid: String?, drafts: Drafts, logout: () -> Unit) {
     val draft = drafts.grades[uid]
     val editing = draft != null
     var cached by remember { mutableStateOf(true) }
+    var pendingWrites by remember { mutableStateOf(false) }
     DisposableEffect(ref) {
         if(ref==null) book=localBook()
         val listener = ref?.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot,error ->
             if (error != null) { status = error.localizedMessage.orEmpty() }
-            else if (snapshot != null) { cached=snapshot.metadata.isFromCache; book=snapshot.data ?: emptyBook() }
+            else if (snapshot != null) {
+                cached = snapshot.metadata.isFromCache
+                pendingWrites = snapshot.metadata.hasPendingWrites()
+                book = snapshot.data ?: emptyBook()
+            }
         }
         onDispose { listener?.remove() }
     }
@@ -187,17 +194,43 @@ private fun Register(uid: String?, drafts: Drafts, logout: () -> Unit) {
     }
     val savedNotice = remember { SnackbarHostState() }
     val noticeScope = rememberCoroutineScope()
+    fun reportDeletion(message: String) {
+        noticeScope.launch {
+            savedNotice.currentSnackbarData?.dismiss()
+            savedNotice.showSnackbar(message)
+        }
+    }
     var removing by remember { mutableStateOf<Map<*,*>?>(null) }
     var subjectFilter by rememberSaveable { mutableStateOf("Tutte") }
     var typeFilter by rememberSaveable { mutableStateOf("Tutte") }
     var detail by rememberSaveable { mutableStateOf("") }
     fun edit(row:Map<*,*>?) { if(draft==null) drafts.grades[uid]=GradeDraft(row,subjects(data).firstOrNull().orEmpty()); status="" }
     removing?.let { row -> Confirm("Eliminare questo voto?",{removing=null}) {
+        if (removing == null) return@Confirm
         removing=null
-        commit(removeGrade(row)) { error ->
-            noticeScope.launch {
-                savedNotice.currentSnackbarData?.dismiss()
-                savedNotice.showSnackbar(error ?: "Voto eliminato")
+        if (ref == null) {
+            commit(removeGrade(row)) { error -> reportDeletion(error ?: "Voto eliminato") }
+        } else {
+            val id = row["id"]
+            val current = book ?: return@Confirm
+            try {
+                if (removeGrade(row)(current) !== current) {
+                    // Send the exact cached revision so Firestore preserves grades changed on other devices.
+                    val target = grades(current).single { it["id"] == id }
+                    ref.update("grades", FieldValue.arrayRemove(target), "savedAt", System.currentTimeMillis())
+                        .addOnSuccessListener {
+                            ref.get(Source.SERVER).addOnSuccessListener { confirmed ->
+                                if (grades(confirmed.data.orEmpty()).any { it["id"] == id }) {
+                                    reportDeletion("Il voto è cambiato su un altro dispositivo. Controllalo prima di eliminarlo.")
+                                } else {
+                                    reportDeletion("Voto eliminato e sincronizzato")
+                                }
+                            }
+                        }
+                        .addOnFailureListener { reportDeletion("Impossibile sincronizzare l’eliminazione. Controlla il registro e riprova.") }
+                }
+            } catch (error: IllegalArgumentException) {
+                reportDeletion(error.localizedMessage ?: "Impossibile eliminare il voto.")
             }
         }
     } }
@@ -241,12 +274,16 @@ private fun Register(uid: String?, drafts: Drafts, logout: () -> Unit) {
                             }
                             if (visibleTab != "Impostazioni") BlueButton("+ Nuovo voto", { edit(null) }, active = true)
                         }
-                        if (visibleTab == "Panoramica") Row(verticalAlignment = Alignment.CenterVertically) {
-                            val online = uid != null && !cached
+                        if (visibleTab == "Panoramica" || pendingWrites) Row(verticalAlignment = Alignment.CenterVertically) {
+                            val online = uid != null && !cached && !pendingWrites
                             Spacer(Modifier.size(7.dp).background(if (online) Color(0xFF59CBAF) else Color.Gray, RoundedCornerShape(50)))
                             Spacer(Modifier.width(7.dp))
-                            Text(if (uid == null) "Ospite · su questo dispositivo" else if (cached) "Dati in cache" else "Sincronizzato con il tuo account",
-                                style = MaterialTheme.typography.bodySmall)
+                            Text(when {
+                                uid == null -> "Ospite · su questo dispositivo"
+                                pendingWrites -> "Salvato su questo dispositivo · sincronizzazione in attesa"
+                                cached -> "Dati in cache"
+                                else -> "Sincronizzato con il tuo account"
+                            }, style = MaterialTheme.typography.bodySmall)
                         }
                         if (visibleTab !in listOf("Impostazioni", "Pagella")) {
                             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)).padding(3.dp)) {
