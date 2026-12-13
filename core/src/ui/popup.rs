@@ -1,5 +1,5 @@
 use super::*;
-use egui::{Align2, Color32, Id, Modal, Shape, Stroke, StrokeKind};
+use egui::{Align2, Color32, Id, Modal, Order, Shape, Stroke, StrokeKind};
 
 const POPUP_SECONDS: f32 = 0.28;
 
@@ -23,13 +23,40 @@ impl App {
         } else {
             1.
         };
-        let progress = 1. - (1. - phase).powi(3);
         if phase < 1. {
             ctx.request_repaint();
         }
         let mut safe = ctx.content_rect().shrink(12.);
         safe.min.y += top_inset.clamp(0., safe.height());
-        let width = safe.width().clamp(80., 490.);
+        let stacked = popup != Panel::Edit
+            && self
+                .stack
+                .windows(2)
+                .any(|p| p == [Panel::Edit, Panel::Screenshot]);
+        if stacked {
+            self.paint_popup(ctx, kit, Panel::Edit, safe, None, false);
+            kit.out = FrameOutput::default();
+            safe = safe.shrink2(vec2(12., safe.height().clamp(0., 64.) * 0.25));
+        }
+        self.paint_popup(ctx, kit, popup, safe, Some(phase), stacked);
+        if phase < 1. {
+            kit.out = FrameOutput::default();
+        }
+    }
+
+    fn paint_popup(
+        &mut self,
+        ctx: &Context,
+        kit: &mut Kit,
+        popup: Panel,
+        safe: Rect,
+        phase: Option<f32>,
+        stacked: bool,
+    ) {
+        let interactive = phase.is_some();
+        let phase = phase.unwrap_or(1.);
+        let progress = 1. - (1. - phase).powi(3);
+        let width = safe.width().clamp(80., if stacked { 454. } else { 490. });
         let p = kit.p;
         let anchor = self
             .popup_anchor
@@ -42,16 +69,20 @@ impl App {
             .as_ref()
             .filter(|_| popup == Panel::Edit)
             .map(|editor| editor.id.clone());
-        let modal = Modal::new(id)
-            .area(
-                Modal::default_area(id)
-                    .anchor(
-                        Align2::CENTER_CENTER,
-                        safe.center() - ctx.content_rect().center(),
-                    )
-                    .fade_in(false),
+        let mut area = Modal::default_area(id)
+            .anchor(
+                Align2::CENTER_CENTER,
+                safe.center() - ctx.content_rect().center(),
             )
-            .backdrop_color(Color32::from_black_alpha((125. * progress) as u8))
+            .fade_in(false);
+        if !interactive {
+            // Keep the covered editor below the active modal even when reopening a dialog.
+            area = area.order(Order::Middle).interactable(false);
+        }
+        let dim = if stacked { 72. } else { 125. };
+        let modal = Modal::new(id)
+            .area(area)
+            .backdrop_color(Color32::from_black_alpha((dim * progress) as u8))
             .frame(Frame::NONE);
         let response = modal.show(ctx, |ui| {
             ui.set_width(width);
@@ -61,7 +92,7 @@ impl App {
                 ui.set_width((width - 28.).max(40.));
                 let height = (safe.height() - 28.).max(48.);
                 ui.set_max_height(height);
-                if phase < 1. || self.busy {
+                if !interactive || phase < 1. || self.busy {
                     ui.disable();
                 }
                 let alpha = ((progress - 0.55) / 0.45).clamp(0., 1.);
@@ -82,10 +113,7 @@ impl App {
             painter.set(shell, Shape::rect_filled(rect, 20, p.card));
             painter.rect_stroke(rect, 20, Stroke::new(1.0_f32, p.line), StrokeKind::Inside);
         });
-        if phase < 1. {
-            kit.out = FrameOutput::default();
-        }
-        if self.stack.last() == Some(&popup) && response.should_close() {
+        if interactive && self.stack.last() == Some(&popup) && response.should_close() {
             self.back();
         }
     }
