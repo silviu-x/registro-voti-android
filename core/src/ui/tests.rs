@@ -470,6 +470,25 @@ fn screenshot_submenu_keeps_the_manual_draft_and_reviews_rows_in_a_popup() {
         .iter()
         .any(|n| n[2] == "‹  Indietro" || n[2] == "Salva voto"));
 
+    let ctx = Context::default();
+    let mut paint = || {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(390., 900.))),
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            app.draw(ctx, 1., false, false, 0.);
+        })
+    };
+    paint();
+    let shapes = paint().shapes;
+    let position = |label| {
+        shapes.iter().position(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == label)
+        }).unwrap()
+    };
+    assert!(position("Nuovo voto") < position("Scegli uno screenshot"));
+
     app.event(json!({"event":"scan","owner":"guest","rows":[
         {"subject":"Matematica","raw":"8","day":"2026-10-12","type":"Scritto"}
     ]}));
