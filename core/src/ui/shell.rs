@@ -262,17 +262,7 @@ impl App {
                         self.close();
                     }
                 }
-                Panel::Update => {
-                    kit.title(ui, "Aggiornamento disponibile");
-                    kit.body(ui,format!("Registro Voti {} è disponibile. Apri GitHub per scaricare l’aggiornamento.",self.update));
-                    if kit.primary(ui, "Apri GitHub") {
-                        self.send(json!({"op":"link","link":"update","version":self.update}));
-                        self.back();
-                    }
-                    if kit.button(ui, "Più tardi") {
-                        self.back();
-                    }
-                }
+                Panel::Update => self.update_notice(ui, kit),
                 _ => self.confirm(ui, kit, panel),
             }
         } else if !self.accepted {

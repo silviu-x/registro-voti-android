@@ -270,6 +270,62 @@ fn empty_ocr_explains_the_result_and_keeps_import_in_the_back_stack() {
 }
 
 #[test]
+fn update_card_keeps_the_release_link_and_can_be_dismissed() {
+    for action in ["Scarica su GitHub", "Più tardi"] {
+        let mut app = App {
+            accepted: true,
+            ..App::default()
+        };
+        open(&mut app, "guest");
+        app.event(json!({"event":"update","version":"4.9.9"}));
+        let ctx = Context::default();
+        let render = |app: &mut App, events| {
+            let mut out = FrameOutput::default();
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(310., 1050.))),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| out = app.draw(ctx, 2., false, false));
+            serde_json::to_value(out.nodes).unwrap()
+        };
+        let nodes = render(&mut app, vec![]);
+        assert!(nodes
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n[2] == "È disponibile Registro Voti 4.9.9."));
+        let bounds = &nodes
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n[2] == action)
+            .unwrap()[0];
+        let middle = |first: usize, second: usize| {
+            (bounds[first].as_f64().unwrap() + bounds[second].as_f64().unwrap()) as f32 * 0.5
+        };
+        let pos = pos2(middle(0, 2), middle(1, 3));
+        let tap = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        render(&mut app, vec![egui::Event::PointerMoved(pos), tap(true)]);
+        render(&mut app, vec![tap(false)]);
+        assert!(app.stack.is_empty() && app.update.is_empty());
+        if action == "Scarica su GitHub" {
+            assert_eq!(
+                app.commands,
+                [json!({"op":"link","link":"update","version":"4.9.9","owner":"guest"})]
+            );
+        } else {
+            assert!(app.commands.is_empty());
+        }
+    }
+}
+
+#[test]
 fn page_entrance_fades_without_moving_controls() {
     let mut app = App::default();
     let context = Context::default();

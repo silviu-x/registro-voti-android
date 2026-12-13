@@ -129,6 +129,18 @@ impl Kit {
         self.text(ui, label, 13.0, self.p.muted);
     }
 
+    pub fn notice_header(&mut self, ui: &mut Ui, icon: usize, ink: Color, title: &str, body: &str) {
+        ui.vertical_centered(|ui| {
+            let (badge, _) = ui.allocate_exact_size(vec2(68., 68.), Sense::hover());
+            ui.painter().circle_filled(badge.center(), 33., self.p.soft);
+            ui.painter()
+                .circle_stroke(badge.center(), 26., Stroke::new(1.0_f32, self.p.line));
+            symbol(ui, badge.center(), icon, ink);
+            self.title(ui, title);
+            self.body(ui, body);
+        });
+    }
+
     pub fn button(&mut self, ui: &mut Ui, label: &str) -> bool {
         self.control(ui, label, self.p.soft, self.p.accent)
     }
@@ -543,6 +555,11 @@ pub fn symbol(ui: &Ui, center: Pos2, icon: usize, ink: Color) {
                 line(&[(sign * 10., 4.), (sign * 10., 10.), (sign * 4., 10.)]);
             }
             line(&[(-6., 0.), (6., 0.)]);
+        }
+        8 => {
+            line(&[(0., -9.), (0., 4.)]);
+            line(&[(-5., -1.), (0., 4.), (5., -1.)]);
+            line(&[(-9., 4.), (-9., 9.), (9., 9.), (9., 4.)]);
         }
         _ => {
             painter.text(
