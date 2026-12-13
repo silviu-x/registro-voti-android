@@ -13,7 +13,7 @@
 
 Serve **Android 8.0 o successivo**. Apri la sezione [Releases](https://github.com/silviu-x/registro-voti-android/releases/latest), scarica il file APK dagli **Assets** e aprilo sul telefono.
 
-Questo ramo contiene la versione **4.0.1**. Usa lo stesso identificativo e lo stesso formato dei dati della 3.0.8. Prima di aggiornare, esporta un JSON dalle impostazioni e verifica che le modifiche in attesa siano state sincronizzate. L’aggiornamento richiede la stessa firma. Disinstallando l’app si perdono i dati ospite e le modifiche locali in attesa.
+Questo ramo contiene la versione **4.0.2**. Usa lo stesso identificativo e lo stesso formato dei dati della 3.0.8. Prima di aggiornare, esporta un JSON dalle impostazioni e verifica che le modifiche in attesa siano state sincronizzate. L’aggiornamento richiede la stessa firma. Disinstallando l’app si perdono i dati ospite e le modifiche locali in attesa.
 
 Dalla **3.0.7**, l’app controlla all’apertura se su GitHub è disponibile una release stabile più recente. Funziona anche in modalità ospite. L’avviso apre la pagina da cui scaricare l’APK. Se hai una versione precedente, scarica manualmente la 3.0.7 o una versione successiva per iniziare a ricevere gli avvisi.
 
