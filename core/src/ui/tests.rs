@@ -270,7 +270,7 @@ fn empty_ocr_explains_the_result_and_keeps_import_in_the_back_stack() {
 }
 
 #[test]
-fn page_entrance_moves_the_content_only_when_motion_is_enabled() {
+fn page_entrance_fades_without_moving_controls() {
     let mut app = App::default();
     let context = Context::default();
     let render = |app: &mut App, time, animate| {
@@ -279,16 +279,24 @@ fn page_entrance_moves_the_content_only_when_motion_is_enabled() {
             ..Default::default()
         };
         let mut nodes = Vec::new();
-        let _ = context.run(input, |ctx| nodes = app.draw(ctx, 1., false, animate).nodes);
-        serde_json::to_value(nodes).unwrap()[0][0][1]
-            .as_i64()
-            .unwrap()
+        let out = context.run(input, |ctx| nodes = app.draw(ctx, 1., false, animate).nodes);
+        let card_alpha = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Rect(rect) if rect.corner_radius == egui::CornerRadius::same(20) => {
+                Some(rect.fill.a())
+            }
+            _ => None,
+        });
+        (serde_json::to_value(nodes).unwrap(), card_alpha)
     };
     render(&mut app, 0., true);
     app.push(Panel::ScanEmpty(true));
     let entering = render(&mut app, 1., true);
-    let settled = render(&mut app, 1.3, true);
-    assert!(entering > settled);
+    let mid = render(&mut app, 1.12, true);
+    let settled = render(&mut app, 1.25, true);
+    assert_eq!(entering.0, settled.0);
+    assert_eq!(mid.0, settled.0);
+    assert!(entering.1.unwrap() >= 219 && entering.1 < mid.1);
+    assert!(mid.1 < settled.1 && settled.1 == Some(255));
     app.close();
     render(&mut app, 2., false);
     app.push(Panel::ScanEmpty(true));
