@@ -28,6 +28,20 @@ impl App {
             let radius = (width * 0.36).min(125.);
             let (gauge, _) = ui.allocate_exact_size(vec2(width, radius + 42.), Sense::hover());
             let center = gauge.center_bottom() - vec2(0., 18.);
+            let mut halo = egui::Mesh::default();
+            halo.colored_vertex(gauge.center(), p.soft);
+            for corner in [
+                gauge.left_top(),
+                gauge.right_top(),
+                gauge.right_bottom(),
+                gauge.left_bottom(),
+            ] {
+                halo.colored_vertex(corner, egui::Color32::TRANSPARENT);
+            }
+            for i in 1..=4 {
+                halo.add_triangle(0, i, 1 + i % 4);
+            }
+            ui.painter().add(Shape::mesh(halo));
             let meter = |fraction: f32, ink| {
                 let points: Vec<_> = (0..=72)
                     .map(|i| {
@@ -35,8 +49,12 @@ impl App {
                         center + vec2(a.cos(), a.sin()) * radius
                     })
                     .collect();
+                let end = *points.last().unwrap();
                 ui.painter()
                     .add(Shape::line(points, Stroke::new(13_f32, ink)));
+                if fraction < 1. {
+                    ui.painter().circle_filled(end, 6.5, ink);
+                }
             };
             meter(1., p.soft);
             if let Some(n) = avg {

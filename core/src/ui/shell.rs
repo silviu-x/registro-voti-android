@@ -1,7 +1,13 @@
 use super::*;
 
 impl App {
-    pub fn draw(&mut self, ctx: &Context, system_scale: f32, resized: bool) -> FrameOutput {
+    pub fn draw(
+        &mut self,
+        ctx: &Context,
+        system_scale: f32,
+        resized: bool,
+        animate: bool,
+    ) -> FrameOutput {
         let p = Palette::new(self.light, &self.gradient);
         let multiplier = match self.size.as_str() {
             "Grande" => 1.15,
@@ -35,6 +41,26 @@ impl App {
         let tab = self.register.tab;
         let main = panel.is_none() && self.accepted && self.register.model.is_some();
         let can_navigate = main && !self.busy;
+        let now = ctx.input(|i| i.time);
+        let screen = (tab, panel, self.accepted, main);
+        if self.screen != Some(screen) {
+            self.screen_since = if self.screen.is_some() && animate {
+                now
+            } else {
+                now - 1.
+            };
+            self.screen = Some(screen);
+            self.fling = 0.;
+            self.release_speed = 0.;
+        }
+        let motion = if animate {
+            (1. - ((now - self.screen_since) as f32 / 0.18).clamp(0., 1.)).powi(3)
+        } else {
+            0.
+        };
+        if motion > 0. {
+            ctx.request_repaint();
+        }
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             let full = ui.max_rect();
             kit::background(ui, full, p);
@@ -52,7 +78,7 @@ impl App {
                     viewport.left_bottom(),
                     pos2(viewport.right(), full.bottom()),
                 );
-                self.navigation(ui, &mut kit, nav);
+                self.navigation(ui, &mut kit, nav, animate);
             }
             let now = ui.input(|i| i.time);
             if !self.toast.is_empty() {
@@ -104,19 +130,45 @@ impl App {
                     if self.busy {
                         ui.disable();
                     }
-                    ScrollArea::vertical()
+                    ui.set_opacity(1. - 0.40 * motion);
+                    let mut scroll = ScrollArea::vertical()
                         .id_salt(id)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            Frame::new().inner_margin(16).show(ui, |ui| {
-                                ui.set_width((width - 32.).max(40.));
-                                self.content(ui, &mut kit, panel);
-                                ui.add_space(12.);
-                            });
+                        .auto_shrink([false, false]);
+                    let previous = self.scroll_y;
+                    if self.fling != 0. {
+                        let dt = ctx.input(|i| i.stable_dt).clamp(0., 0.05);
+                        scroll = scroll.vertical_scroll_offset(previous - self.fling * dt);
+                        self.fling *= (-5. * dt).exp();
+                    }
+                    let result = scroll.show(ui, |ui| {
+                        let margin = egui::Margin {
+                            top: 16 + (12. * motion) as i8,
+                            ..egui::Margin::same(16)
+                        };
+                        Frame::new().inner_margin(margin).show(ui, |ui| {
+                            ui.set_width((width - 32.).max(40.));
+                            self.content(ui, &mut kit, panel);
+                            ui.add_space(12.);
                         });
+                    });
+                    self.scroll_y = result.state.offset.y;
+                    if self.fling.abs() < 30. || (self.scroll_y - previous).abs() < 0.1 {
+                        self.fling = 0.;
+                    }
+                    // Batched touch input can leave egui without enough samples to estimate a fling.
+                    if ctx.drag_stopped_id() == Some(result.id.with("area"))
+                        && ctx.input(|i| i.pointer.velocity().y.abs()) < 120.
+                        && self.release_speed.abs() > 350.
+                    {
+                        self.fling = self.release_speed;
+                    }
+                    if self.fling != 0. {
+                        ctx.request_repaint();
+                    }
                 },
             );
         });
+        self.release_speed = 0.;
         if panel != self.stack.last().copied()
             || tab != self.register.tab
             || !self.commands.is_empty()
@@ -133,7 +185,7 @@ impl App {
         kit.out
     }
 
-    fn navigation(&mut self, ui: &mut Ui, kit: &mut Kit, rect: Rect) {
+    fn navigation(&mut self, ui: &mut Ui, kit: &mut Kit, rect: Rect, animate: bool) {
         let p = kit.p;
         ui.painter().rect_filled(rect, 0, p.card);
         ui.painter()
@@ -151,11 +203,16 @@ impl App {
             let active = i == self.register.tab;
             let ink = if active { p.accent } else { p.muted };
             let center = r.center() - vec2(0., 10.);
-            if active {
+            let highlight = if animate {
+                ui.ctx().animate_bool_with_time(hit.id, active, 0.16)
+            } else {
+                f32::from(active)
+            };
+            if highlight > 0. {
                 ui.painter().rect_filled(
-                    Rect::from_center_size(center, vec2(42., 29.)),
-                    13,
-                    p.soft,
+                    Rect::from_center_size(center, vec2(34. + 12. * highlight, 30.)),
+                    14,
+                    p.soft.gamma_multiply(highlight),
                 );
             }
             kit::symbol(ui, center, i, ink);
@@ -183,6 +240,7 @@ impl App {
             if !matches!(
                 panel,
                 Panel::Message
+                    | Panel::ScanEmpty(_)
                     | Panel::Discard
                     | Panel::Remove
                     | Panel::Clear
@@ -199,6 +257,7 @@ impl App {
                 Panel::Actions => self.actions(ui, kit),
                 Panel::Edit => self.editor(ui, kit),
                 Panel::Screenshot => self.screenshot(ui, kit),
+                Panel::ScanEmpty(recognized) => self.scan_empty(ui, kit, recognized),
                 Panel::Pick(pick) => self.pick(ui, kit, pick),
                 Panel::Message => {
                     kit.title(ui, &self.message);

@@ -7,6 +7,7 @@ use egui_glow::{glow, Painter};
 use jni::{
     errors::{Error, ThrowRuntimeExAndDefault},
     objects::{JObject, JString},
+    sys::jboolean,
     EnvUnowned,
 };
 use libloading::Library;
@@ -77,9 +78,9 @@ impl Renderer {
         &mut self,
         app: &mut App,
         size: [u32; 2],
-        density: f32,
-        scale: f32,
+        [density, scale]: [f32; 2],
         time: f64,
+        animate_pages: bool,
         events: Vec<Value>,
     ) -> String {
         let mut input = RawInput {
@@ -100,6 +101,14 @@ impl Renderer {
             let kind = event["event"].as_str().unwrap_or_default();
             match kind {
                 "down" | "move" | "up" | "cancel" => {
+                    if kind == "down" || kind == "cancel" {
+                        app.cancel_fling();
+                    }
+                    if kind == "up" {
+                        app.release_velocity(
+                            event["velocityY"].as_f64().unwrap_or_default() as f32 / density,
+                        );
+                    }
                     let x = event["x"].as_f64().unwrap_or_default() as f32 / density;
                     let y = event["y"].as_f64().unwrap_or_default() as f32 / density;
                     let pos = pos2(x, y);
@@ -186,9 +195,9 @@ impl Renderer {
             }
         }
         let mut frame = Default::default();
-        let out = self
-            .ctx
-            .run(input, |ctx| frame = app.draw(ctx, scale, self.size != size));
+        let out = self.ctx.run(input, |ctx| {
+            frame = app.draw(ctx, scale, self.size != size, animate_pages)
+        });
         self.size = size;
         let shapes = self.ctx.tessellate(out.shapes, out.pixels_per_point);
         self.painter.clear(size, [0.05, 0.08, 0.13, 1.0]);
@@ -249,6 +258,7 @@ pub extern "system" fn Java_it_registrovoti_mobile_Rust_frame<'local>(
     density: f32,
     scale: f32,
     time: f64,
+    animate_pages: jboolean,
     events: JString<'local>,
 ) -> JString<'local> {
     unowned
@@ -260,9 +270,9 @@ pub extern "system" fn Java_it_registrovoti_mobile_Rust_frame<'local>(
                 current.as_mut().unwrap().frame(
                     app,
                     [width as u32, height as u32],
-                    density,
-                    scale,
+                    [density, scale],
                     time,
+                    animate_pages,
                     events,
                 )
             });

@@ -54,7 +54,7 @@ fn frame(app: &mut App, width: f32, height: f32, scale: f32) -> Vec<Value> {
         ..Default::default()
     };
     let _ = ctx.run(input, |ctx| {
-        nodes = app.draw(ctx, scale, true).nodes;
+        nodes = app.draw(ctx, scale, true, true).nodes;
     });
     serde_json::from_value(json!(nodes)).unwrap()
 }
@@ -93,7 +93,7 @@ fn keyboard_corrections_keep_multiline_notes_and_ignore_stale_fields() {
             events,
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| frame = app.draw(ctx, 1., false));
+        let _ = ctx.run(input, |ctx| frame = app.draw(ctx, 1., false, true));
         frame
     };
     let fields = serde_json::to_value(render(&mut app, vec![]).nodes).unwrap();
@@ -243,4 +243,54 @@ fn every_tab_renders_with_large_text_and_long_records() {
             }));
         }
     }
+}
+
+#[test]
+fn empty_ocr_explains_the_result_and_keeps_import_in_the_back_stack() {
+    let mut app = App {
+        accepted: true,
+        today: "2026-10-12".into(),
+        ..App::default()
+    };
+    open(&mut app, "guest");
+    app.push(Panel::Screenshot);
+    app.event(json!({"event":"scan","owner":"guest","rows":[]}));
+    assert_eq!(app.stack.last(), Some(&Panel::ScanEmpty(false)));
+    let nodes = frame(&mut app, 310., 1050., 2.);
+    assert!(nodes.iter().any(|n| n[2] == "Nessun nuovo voto"));
+    assert!(nodes.iter().any(|n| n[2] == "Scegli un altro screenshot"));
+    app.back();
+    assert_eq!(app.stack.last(), Some(&Panel::Screenshot));
+
+    app.push(Panel::ScanEmpty(true));
+    let nodes = frame(&mut app, 310., 1050., 2.);
+    assert!(nodes
+        .iter()
+        .any(|n| n[2] == "I voti riconosciuti sono già nel registro."));
+}
+
+#[test]
+fn page_entrance_moves_the_content_only_when_motion_is_enabled() {
+    let mut app = App::default();
+    let context = Context::default();
+    let render = |app: &mut App, time, animate| {
+        let input = RawInput {
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut nodes = Vec::new();
+        let _ = context.run(input, |ctx| nodes = app.draw(ctx, 1., false, animate).nodes);
+        serde_json::to_value(nodes).unwrap()[0][0][1]
+            .as_i64()
+            .unwrap()
+    };
+    render(&mut app, 0., true);
+    app.push(Panel::ScanEmpty(true));
+    let entering = render(&mut app, 1., true);
+    let settled = render(&mut app, 1.3, true);
+    assert!(entering > settled);
+    app.close();
+    render(&mut app, 2., false);
+    app.push(Panel::ScanEmpty(true));
+    assert_eq!(render(&mut app, 3., false), settled);
 }

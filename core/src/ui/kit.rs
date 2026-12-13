@@ -540,6 +540,13 @@ pub fn symbol(ui: &Ui, center: Pos2, icon: usize, ink: Color) {
                 painter.circle_stroke(center + vec2(x, y), 2.3, Stroke::new(1.8_f32, ink));
             }
         }
+        7 => {
+            for sign in [-1., 1.] {
+                line(&[(sign * 10., -4.), (sign * 10., -10.), (sign * 4., -10.)]);
+                line(&[(sign * 10., 4.), (sign * 10., 10.), (sign * 4., 10.)]);
+            }
+            line(&[(-6., 0.), (6., 0.)]);
+        }
         _ => {
             painter.text(
                 center,

@@ -50,6 +50,7 @@ enum Panel {
     Actions,
     Edit,
     Screenshot,
+    ScanEmpty(bool),
     Pick(Pick),
     Discard,
     Remove,
@@ -194,11 +195,27 @@ pub struct App {
     message: String,
     toast: String,
     toast_until: f64,
+    screen: Option<(usize, Option<Panel>, bool, bool)>,
+    screen_since: f64,
+    fling: f32,
+    scroll_y: f32,
+    release_speed: f32,
     busy: bool,
     pub commands: Vec<Value>,
 }
 
 impl App {
+    #[cfg(target_os = "android")]
+    pub fn cancel_fling(&mut self) {
+        self.fling = 0.;
+        self.release_speed = 0.;
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn release_velocity(&mut self, speed: f32) {
+        self.release_speed = speed.clamp(-4500., 4500.);
+    }
+
     fn push(&mut self, panel: Panel) {
         self.stack.push(panel);
     }
@@ -492,13 +509,14 @@ impl App {
                 let rows: Vec<Row> =
                     serde_json::from_value(event["rows"].clone()).unwrap_or_default();
                 let duplicate = scan::duplicates(&model.book, &rows);
+                let recognized = !rows.is_empty();
                 self.register.rows = rows
                     .into_iter()
                     .zip(duplicate)
                     .filter_map(|(r, d)| (!d).then_some(r))
                     .collect();
                 if self.register.rows.is_empty() {
-                    self.message("Nessun nuovo voto");
+                    self.push(Panel::ScanEmpty(recognized));
                 }
             }
             _ => {}

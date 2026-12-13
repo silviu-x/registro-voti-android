@@ -25,8 +25,8 @@ android {
         if (compactArm64) {
             ndk { abiFilters += "arm64-v8a" }
         }
-        versionCode = 33
-        versionName = "3.0.8-rust-preview"
+        versionCode = 40
+        versionName = "4.0.0"
     }
     sourceSets.getByName("main").assets.setSrcDirs(emptyList<String>())
 }

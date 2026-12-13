@@ -7,11 +7,14 @@ import android.graphics.Rect
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.InputType
 import android.text.Selection
 import android.text.SpannableStringBuilder
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -39,6 +42,9 @@ internal class RustSurface(
     private var noteConnection: NoteConnection? = null
     private val controls = Controls(this)
     private val redraw = Runnable { requestRender() }
+    private val touchSettings = ViewConfiguration.get(context)
+    private var touchVelocity: VelocityTracker? = null
+    @Volatile private var animatePages = true
     @Volatile private var paused = false
     private val es = if (context.getSystemService(ActivityManager::class.java)
             .deviceConfigurationInfo.reqGlEsVersion >= 0x30000) 3 else 2
@@ -57,7 +63,9 @@ internal class RustSurface(
             override fun onDrawFrame(gl:GL10?) {
                 if (paused || w<=0 || h<=0) return
                 val result=JSONObject(Rust.frame(services.session,w,h,resources.displayMetrics.density,
-                    resources.configuration.fontScale,SystemClock.elapsedRealtimeNanos()/1.0e9,services.drain()))
+                    resources.configuration.fontScale,SystemClock.elapsedRealtimeNanos()/1.0e9,animatePages,services.drain()))
+                val delay=result.getLong("delay")
+                if (delay==0L) requestRender()
                 post {
                     val commands=result.getJSONArray("commands")
                     for (i in 0 until commands.length()) command(commands.getJSONObject(i))
@@ -80,9 +88,8 @@ internal class RustSurface(
                             keyboard.showSoftInput(this@RustSurface,InputMethodManager.SHOW_IMPLICIT)
                         }
                     }
-                    val delay=result.getLong("delay")
                     removeCallbacks(redraw)
-                    if (delay<60000) postOnAnimationDelayed(redraw,delay)
+                    if (delay in 1L until 60000L) postDelayed(redraw,delay)
                 }
             }
         })
@@ -91,12 +98,15 @@ internal class RustSurface(
 
     override fun onPause() {
         paused = true
+        touchVelocity?.recycle()
+        touchVelocity = null
         removeCallbacks(redraw)
         queueEvent { Rust.surface(0) }
         super.onPause()
     }
 
     override fun onResume() {
+        animatePages = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         paused = false
         super.onResume()
     }
@@ -109,7 +119,23 @@ internal class RustSurface(
             MotionEvent.ACTION_CANCEL -> "cancel"
             else -> return true
         }
-        services.event(phase,"x" to event.x,"y" to event.y)
+        if (phase=="down") {
+            touchVelocity?.recycle()
+            touchVelocity=VelocityTracker.obtain()
+        }
+        touchVelocity?.addMovement(event)
+        var velocity=0f
+        if (phase=="up") {
+            touchVelocity?.let {
+                it.computeCurrentVelocity(1000,touchSettings.scaledMaximumFlingVelocity.toFloat())
+                if (kotlin.math.abs(it.yVelocity)>kotlin.math.abs(it.xVelocity)) velocity=it.yVelocity
+            }
+        }
+        if (phase=="up" || phase=="cancel") {
+            touchVelocity?.recycle()
+            touchVelocity=null
+        }
+        services.event(phase,"x" to event.x,"y" to event.y,"velocityY" to velocity)
         if (phase=="up") performClick()
         return true
     }

@@ -163,7 +163,7 @@ impl App {
             );
         }
         if fresh == 0 {
-            k.body(ui, "Nessun nuovo voto");
+            self.scan_empty(ui, k, !self.register.rows.is_empty());
         } else if k.primary(ui, &format!("Importa ({fresh})")) {
             let ids = self
                 .register
@@ -177,6 +177,38 @@ impl App {
                 ts: millis(),
             });
         }
+    }
+
+    pub(super) fn scan_empty(&mut self, ui: &mut Ui, k: &mut Kit, recognized: bool) {
+        let p = k.p;
+        p.card().inner_margin(24).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.vertical_centered(|ui| {
+                let (badge, _) = ui.allocate_exact_size(vec2(68., 68.), Sense::hover());
+                let ink = if recognized { p.good } else { p.accent };
+                ui.painter().circle_filled(badge.center(), 33., p.soft);
+                ui.painter().circle_stroke(
+                    badge.center(), 26., egui::Stroke::new(1.0_f32, p.line),
+                );
+                kit::symbol(ui, badge.center(), if recognized { 2 } else { 7 }, ink);
+                k.title(ui, "Nessun nuovo voto");
+                k.body(ui, if recognized {
+                    "I voti riconosciuti sono già nel registro."
+                } else {
+                    "Ritaglia lo screenshot intorno ai voti e assicurati che le date siano leggibili."
+                });
+            });
+            if k.primary(ui, "Scegli un altro screenshot") {
+                if matches!(self.stack.last(), Some(Panel::ScanEmpty(_))) {
+                    self.close();
+                }
+                self.send(json!({"op":"scan"}));
+            } else if matches!(self.stack.last(), Some(Panel::ScanEmpty(_)))
+                && k.button(ui, "Torna all’importazione")
+            {
+                self.close();
+            }
+        });
     }
 
     pub(super) fn pick(&mut self, ui: &mut Ui, k: &mut Kit, pick: Pick) {
