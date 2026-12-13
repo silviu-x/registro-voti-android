@@ -309,7 +309,7 @@ impl App {
                         let n = averages[i];
                         k.sub(ui, PERIODS[i]);
                         if let Some(value) = n {
-                            k.grade_chip(ui, &number(value), value, 21.);
+                            k.grade_text(ui, &number(value), value, 21.);
                         } else {
                             k.text(ui, "—", 21., k.p.muted);
                         }

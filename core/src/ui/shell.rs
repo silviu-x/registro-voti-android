@@ -22,6 +22,7 @@ impl App {
             out: FrameOutput::default(),
             resized,
             animate,
+            click_rect: None,
         };
         if ctx.style().visuals.dark_mode != p.dark {
             ctx.set_visuals(if p.dark {
@@ -39,7 +40,10 @@ impl App {
         if !self.update.is_empty() && self.accepted && self.stack.is_empty() && !self.busy {
             self.push(Panel::Update);
         }
-        let panel = self.stack.last().copied();
+        let top = self.stack.last().copied();
+        let popup = top.filter(|p| p.is_popup());
+        let panel = self.stack.iter().rev().copied().find(|p| !p.is_popup());
+        let mut next_tab = None;
         let tab = self.register.tab;
         let main = panel.is_none() && self.accepted && self.register.model.is_some();
         let can_navigate = main && !self.busy;
@@ -56,7 +60,7 @@ impl App {
             self.release_speed = 0.;
         }
         let progress = if animate {
-            ((now - self.screen_since) as f32 / 0.26).clamp(0., 1.)
+            ((now - self.screen_since) as f32 / 0.18).clamp(0., 1.)
         } else {
             1.
         };
@@ -82,7 +86,19 @@ impl App {
                     viewport.left_bottom(),
                     pos2(viewport.right(), full.bottom()),
                 );
-                self.navigation(ui, &mut kit, nav, animate);
+                let mut navigation = |ui: &mut Ui| {
+                    if let Some(selected) = self.navigation(ui, &mut kit, nav, animate) {
+                        next_tab = Some(selected);
+                    }
+                };
+                if popup.is_some() {
+                    ui.add_enabled_ui(false, |ui| {
+                        ui.set_opacity(1.);
+                        navigation(ui);
+                    });
+                } else {
+                    navigation(ui);
+                }
             }
             let now = ui.input(|i| i.time);
             if !self.toast.is_empty() {
@@ -131,10 +147,10 @@ impl App {
                     .layout(Layout::top_down(egui::Align::Min)),
                 |ui| {
                     ui.set_clip_rect(viewport);
-                    if self.busy {
+                    if self.busy || popup.is_some() {
                         ui.disable();
                     }
-                    ui.set_opacity(0.24 + 0.76 * eased);
+                    ui.set_opacity(0.88 + 0.12 * eased);
                     let mut scroll = ScrollArea::vertical()
                         .id_salt(id)
                         .auto_shrink([false, false]);
@@ -168,8 +184,30 @@ impl App {
                 },
             );
         });
+        if let Some(next) = next_tab {
+            if next != tab {
+                self.register.tab = next;
+                self.toast.clear();
+            }
+        }
+        if let Some(popup) = popup {
+            kit.out = FrameOutput::default();
+            kit.click_rect = None;
+            self.draw_popup(ctx, &mut kit, popup, top_inset);
+        } else {
+            self.popup_panel = None;
+        }
+        if top != self.stack.last().copied() {
+            self.popup_anchor = self
+                .stack
+                .last()
+                .filter(|panel| panel.is_popup())
+                .and(kit.click_rect);
+        } else if popup.is_none() {
+            self.popup_anchor = None;
+        }
         self.release_speed = 0.;
-        if panel != self.stack.last().copied()
+        if top != self.stack.last().copied()
             || tab != self.register.tab
             || !self.commands.is_empty()
         {
@@ -185,7 +223,7 @@ impl App {
         kit.out
     }
 
-    fn navigation(&mut self, ui: &mut Ui, kit: &mut Kit, rect: Rect, animate: bool) {
+    fn navigation(&self, ui: &mut Ui, kit: &mut Kit, rect: Rect, animate: bool) -> Option<usize> {
         let p = kit.p;
         ui.painter().rect_filled(rect, 0, p.card);
         ui.painter()
@@ -194,6 +232,7 @@ impl App {
         let width = rect.width() / columns as f32;
         let height = rect.height() / (6 / columns) as f32;
         let small = ["Home", "Materie", "Voti", "Pagella", "Simula", "Opzioni"];
+        let mut clicked = None;
         for i in 0..6 {
             let r = Rect::from_min_size(
                 rect.min + vec2(width * (i % columns) as f32, height * (i / columns) as f32),
@@ -234,27 +273,15 @@ impl App {
             );
             kit.node(ui, r, if active { "selected" } else { "button" }, TABS[i]);
             if hit.clicked() {
-                self.register.tab = i;
-                self.toast.clear();
+                clicked = Some(i);
             }
         }
+        clicked
     }
 
-    fn content(&mut self, ui: &mut Ui, kit: &mut Kit, panel: Option<Panel>) {
+    pub(super) fn content(&mut self, ui: &mut Ui, kit: &mut Kit, panel: Option<Panel>) {
         if let Some(panel) = panel {
-            if !matches!(
-                panel,
-                Panel::Message
-                    | Panel::ScanEmpty(_)
-                    | Panel::Calendar
-                    | Panel::Discard
-                    | Panel::Remove
-                    | Panel::Clear
-                    | Panel::Restore
-                    | Panel::Update
-                    | Panel::Pick(Pick::Gradient | Pick::Size)
-            ) && kit.button(ui, "‹  Indietro")
-            {
+            if !panel.is_popup() && kit.button(ui, "‹  Indietro") {
                 self.back();
                 return;
             }

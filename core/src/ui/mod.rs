@@ -1,6 +1,7 @@
 mod calendar;
 mod forms;
 mod kit;
+mod popup;
 mod register;
 mod settings;
 mod shell;
@@ -61,6 +62,15 @@ enum Panel {
     EraseAccount,
     Update,
     Message,
+}
+
+impl Panel {
+    fn is_popup(self) -> bool {
+        !matches!(
+            self,
+            Self::Privacy | Self::Details | Self::Edit | Self::Screenshot
+        )
+    }
 }
 
 struct Model {
@@ -198,6 +208,9 @@ pub struct App {
     toast_until: f64,
     screen: Option<(usize, Option<Panel>, bool, bool)>,
     screen_since: f64,
+    popup_panel: Option<Panel>,
+    popup_anchor: Option<Rect>,
+    popup_since: f64,
     calendar: Option<(time::Date, time::Date)>,
     fling: f32,
     scroll_y: f32,
@@ -207,6 +220,11 @@ pub struct App {
 }
 
 impl App {
+    #[cfg(target_os = "android")]
+    pub fn popup_visible(&self) -> bool {
+        self.stack.last().is_some_and(|p| p.is_popup())
+    }
+
     #[cfg(target_os = "android")]
     pub fn cancel_fling(&mut self) {
         self.fling = 0.;

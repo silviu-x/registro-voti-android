@@ -9,7 +9,7 @@ impl App {
         k.p.card().show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             k.heading(ui, &g.subject);
-            k.grade_chip(ui, &grade_label(g), g.value, 28.);
+            k.grade_text(ui, &grade_label(g), g.value, 28.);
             k.body(ui, format!("{} · {}", short(&g.date), g.kind()));
             if !note(g).is_empty() {
                 k.body(ui, note(g));
@@ -181,7 +181,12 @@ impl App {
 
     pub(super) fn scan_empty(&mut self, ui: &mut Ui, k: &mut Kit, recognized: bool) {
         let p = k.p;
-        p.card().inner_margin(24).show(ui, |ui| {
+        let card = if matches!(self.stack.last(), Some(Panel::ScanEmpty(_))) {
+            Frame::NONE
+        } else {
+            p.card()
+        };
+        card.show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             k.notice_header(
                 ui,
@@ -208,22 +213,19 @@ impl App {
     }
 
     pub(super) fn update_notice(&mut self, ui: &mut Ui, k: &mut Kit) {
-        k.p.card().inner_margin(24).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            k.notice_header(
-                ui,
-                8,
-                k.p.accent,
-                "Aggiornamento disponibile",
-                &format!("È disponibile Registro Voti {}.", self.update),
-            );
-            if k.primary(ui, "Scarica su GitHub") {
-                self.send(json!({"op":"link", "link":"update", "version":self.update}));
-                self.back();
-            } else if k.button(ui, "Più tardi") {
-                self.back();
-            }
-        });
+        k.notice_header(
+            ui,
+            8,
+            k.p.accent,
+            "Aggiornamento disponibile",
+            &format!("È disponibile Registro Voti {}.", self.update),
+        );
+        if k.primary(ui, "Scarica su GitHub") {
+            self.send(json!({"op":"link", "link":"update", "version":self.update}));
+            self.back();
+        } else if k.button(ui, "Più tardi") {
+            self.back();
+        }
     }
 
     pub(super) fn pick(&mut self, ui: &mut Ui, k: &mut Kit, pick: Pick) {
@@ -304,38 +306,36 @@ impl App {
             )
         };
         let p = k.p;
-        p.card().inner_margin(24).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            k.notice_header(ui, icon, p.accent, title, caption);
-            for (i, &option) in options.iter().enumerate() {
-                let selected = option
-                    == if gradient {
-                        self.gradient.as_str()
-                    } else {
-                        self.size.as_str()
-                    };
-                let swatch = gradient.then(|| Palette::new(self.light, option));
-                if k.appearance_choice(
-                    ui,
-                    option,
-                    selected,
-                    swatch,
-                    if gradient { 15. } else { [15., 17., 19.][i] },
-                ) {
-                    if gradient {
-                        self.gradient = option.into();
-                    } else {
-                        self.size = option.into();
-                    }
-                    self.appearance(key, option);
-                    self.close();
-                    return;
+
+        k.notice_header(ui, icon, p.accent, title, caption);
+        for (i, &option) in options.iter().enumerate() {
+            let selected = option
+                == if gradient {
+                    self.gradient.as_str()
+                } else {
+                    self.size.as_str()
+                };
+            let swatch = gradient.then(|| Palette::new(self.light, option));
+            if k.appearance_choice(
+                ui,
+                option,
+                selected,
+                swatch,
+                if gradient { 15. } else { [15., 17., 19.][i] },
+            ) {
+                if gradient {
+                    self.gradient = option.into();
+                } else {
+                    self.size = option.into();
                 }
-            }
-            if k.button(ui, "Annulla") {
+                self.appearance(key, option);
                 self.close();
+                return;
             }
-        });
+        }
+        if k.button(ui, "Annulla") {
+            self.close();
+        }
     }
 
     pub(super) fn confirm(&mut self, ui: &mut Ui, k: &mut Kit, panel: Panel) {

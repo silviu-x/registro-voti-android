@@ -146,7 +146,7 @@ impl Renderer {
                     // TalkBack scroll actions have no pointer for egui to locate the viewport.
                     input.events.push(Event::PointerMoved(pos2(
                         size[0] as f32 * 0.5 / density,
-                        size[1] as f32 * 0.3 / density,
+                        size[1] as f32 * if app.popup_visible() { 0.5 } else { 0.3 } / density,
                     )));
                     input.events.push(Event::MouseWheel {
                         unit: egui::MouseWheelUnit::Point,
