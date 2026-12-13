@@ -401,7 +401,7 @@ impl Kit {
             painter.hline(
                 plot.x_range(),
                 point(0, n).y,
-                Stroke::new(1_f32, self.p.line),
+                Stroke::new(1_f32, self.p.line.gamma_multiply(0.65)),
             );
         }
         let points: Vec<_> = means
@@ -409,17 +409,17 @@ impl Kit {
             .enumerate()
             .map(|(i, &n)| point(i, n))
             .collect();
-        for pair in points.windows(2) {
+        if points.len() > 1 {
             let mut mesh = Mesh::default();
-            let [a, b] = [pair[0], pair[1]];
-            for pos in [a, b] {
-                mesh.colored_vertex(pos, self.p.accent.gamma_multiply(0.25));
-            }
-            for pos in [b, a] {
+            for (i, &pos) in points.iter().enumerate() {
+                mesh.colored_vertex(pos, self.p.accent.gamma_multiply(0.10));
                 mesh.colored_vertex(pos2(pos.x, plot.bottom()), Color::TRANSPARENT);
+                if i > 0 {
+                    let a = 2 * (i as u32 - 1);
+                    mesh.add_triangle(a, a + 2, a + 1);
+                    mesh.add_triangle(a + 1, a + 2, a + 3);
+                }
             }
-            mesh.add_triangle(0, 1, 2);
-            mesh.add_triangle(0, 2, 3);
             painter.add(Shape::mesh(mesh));
         }
         if !scores.is_empty() {
@@ -428,25 +428,22 @@ impl Kit {
                 .enumerate()
                 .map(|(i, &n)| point(i, n))
                 .collect();
-            painter.add(Shape::line(dots, Stroke::new(1.6_f32, self.p.good)));
-        }
-        painter.add(Shape::line(
-            points.clone(),
-            Stroke::new(2.8_f32, self.p.accent),
-        ));
-        if points.len() < 36 {
-            for &p in &points {
-                painter.circle_filled(p, 2.7, self.p.accent);
-            }
+            painter.add(Shape::line(
+                dots,
+                Stroke::new(1.3_f32, mix(self.p.good, self.p.card, 0.15)),
+            ));
         }
         let selected_point = points[*selected];
+        if points.len() > 1 {
+            painter.add(Shape::line(points, Stroke::new(2.0_f32, self.p.accent)));
+        }
         painter.vline(
             selected_point.x,
             plot.y_range(),
-            Stroke::new(1_f32, self.p.accent),
+            Stroke::new(1_f32, self.p.accent.gamma_multiply(0.38)),
         );
-        painter.circle_filled(selected_point, 6., self.p.accent);
-        painter.circle_filled(selected_point, 2.8, self.p.card);
+        painter.circle_filled(selected_point, 4.5, self.p.accent);
+        painter.circle_filled(selected_point, 2.2, self.p.card);
         self.node(ui, r, "text", "Andamento della media");
     }
 

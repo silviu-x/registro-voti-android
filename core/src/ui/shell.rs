@@ -53,12 +53,13 @@ impl App {
             self.fling = 0.;
             self.release_speed = 0.;
         }
-        let motion = if animate {
-            (1. - ((now - self.screen_since) as f32 / 0.18).clamp(0., 1.)).powi(3)
+        let progress = if animate {
+            ((now - self.screen_since) as f32 / 0.24).clamp(0., 1.)
         } else {
-            0.
+            1.
         };
-        if motion > 0. {
+        let eased = progress * progress * (3. - 2. * progress);
+        if progress < 1. {
             ctx.request_repaint();
         }
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
@@ -130,7 +131,7 @@ impl App {
                     if self.busy {
                         ui.disable();
                     }
-                    ui.set_opacity(1. - 0.40 * motion);
+                    ui.set_opacity(0.86 + 0.14 * eased);
                     let mut scroll = ScrollArea::vertical()
                         .id_salt(id)
                         .auto_shrink([false, false]);
@@ -141,11 +142,7 @@ impl App {
                         self.fling *= (-5. * dt).exp();
                     }
                     let result = scroll.show(ui, |ui| {
-                        let margin = egui::Margin {
-                            top: 16 + (12. * motion) as i8,
-                            ..egui::Margin::same(16)
-                        };
-                        Frame::new().inner_margin(margin).show(ui, |ui| {
+                        Frame::new().inner_margin(16).show(ui, |ui| {
                             ui.set_width((width - 32.).max(40.));
                             self.content(ui, &mut kit, panel);
                             ui.add_space(12.);
@@ -204,13 +201,13 @@ impl App {
             let ink = if active { p.accent } else { p.muted };
             let center = r.center() - vec2(0., 10.);
             let highlight = if animate {
-                ui.ctx().animate_bool_with_time(hit.id, active, 0.16)
+                ui.ctx().animate_bool_with_time(hit.id, active, 0.22)
             } else {
                 f32::from(active)
             };
             if highlight > 0. {
                 ui.painter().rect_filled(
-                    Rect::from_center_size(center, vec2(34. + 12. * highlight, 30.)),
+                    Rect::from_center_size(center, vec2(46., 30.)),
                     14,
                     p.soft.gamma_multiply(highlight),
                 );
