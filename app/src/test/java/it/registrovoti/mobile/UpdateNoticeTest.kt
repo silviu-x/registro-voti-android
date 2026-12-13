@@ -17,6 +17,8 @@ class UpdateNoticeTest {
 
     @Test fun comparesVersionNumbersInOrder() {
         assertEquals("3.0.10", newerRelease(release("v3.0.10"), "3.0.7"))
+        assertEquals("3.0.9", newerRelease(release("v3.0.9"), "3.0.8-rust-preview"))
+        assertNull(newerRelease(release("v3.0.8"), "3.0.8-rust-preview"))
         assertEquals("4.0.0", newerRelease(release("v4.0.0"), "3.12.20"))
         assertNull(newerRelease(release("v3.0.7"), "3.0.7"))
         assertNull(newerRelease(release("v3.0.6"), "3.0.7"))

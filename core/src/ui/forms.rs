@@ -1,0 +1,319 @@
+use super::*;
+
+impl App {
+    pub(super) fn actions(&mut self, ui: &mut Ui, k: &mut Kit) {
+        let Some(g) = self.register.selected.as_ref() else {
+            return;
+        };
+        k.title(ui, "Azioni voto");
+        k.p.card().show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            k.heading(ui, &g.subject);
+            k.text(ui, grade_label(g), 32., k.p.accent);
+            k.body(ui, format!("{} · {}", short(&g.date), g.kind()));
+            if !note(g).is_empty() {
+                k.body(ui, note(g));
+            }
+        });
+        if k.primary(ui, "Modifica") {
+            let grade = self.register.selected.take();
+            self.close();
+            self.edit(grade);
+        } else if k.danger(ui, "Elimina") {
+            self.push(Panel::Remove);
+        }
+    }
+
+    pub(super) fn editor(&mut self, ui: &mut Ui, k: &mut Kit) {
+        let Some(editor) = &mut self.register.editor else {
+            return;
+        };
+        let creating = editor.old.is_none();
+        k.title(
+            ui,
+            if creating {
+                "Nuovo voto"
+            } else {
+                "Modifica voto"
+            },
+        );
+        if creating && k.button(ui, "Importa da screenshot") {
+            self.push(Panel::Screenshot);
+            return;
+        }
+        let mut pick = false;
+        let mut save = false;
+        k.p.card().show(ui, |ui| {
+            pick = k.button(ui, "Scegli materia");
+            k.field(
+                ui,
+                "subject",
+                "Materia esistente o nuova",
+                &mut editor.row.subject,
+                "text",
+            );
+            k.field(
+                ui,
+                "score",
+                "Voto, es. 7+ o 6/7",
+                &mut editor.row.raw,
+                "grade",
+            );
+            if let Some(i) = k.segments(ui, &["−", "+", "½"], usize::MAX) {
+                let suffix = ["−", "+", "½"][i];
+                let base: String = editor
+                    .row
+                    .raw
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                if !base.is_empty() {
+                    let new = format!("{base}{suffix}");
+                    editor.row.raw = if editor.row.raw == new { base } else { new };
+                }
+            }
+            k.field(ui, "date", "Data AAAA-MM-GG", &mut editor.row.day, "date");
+            k.sub(ui, "Tipo di prova");
+            for pair in TYPES.chunks(2) {
+                let selected = pair
+                    .iter()
+                    .position(|&s| s == editor.row.kind)
+                    .unwrap_or(usize::MAX);
+                if let Some(i) = k.segments(ui, pair, selected) {
+                    editor.row.kind = pair[i].into();
+                }
+            }
+            k.field(ui, "note", "Nota", &mut editor.note, "note");
+            let another = creating && k.button(ui, "Salva e aggiungi un altro");
+            save = k.primary(ui, "Salva voto") || another;
+            if save {
+                editor.another = another;
+            }
+        });
+        if save {
+            let change = Change::Save {
+                old: editor.old.clone(),
+                draft: editor.row.clone(),
+                note: editor.note.clone(),
+                id: editor.id.clone(),
+                ts: editor.ts,
+            };
+            self.save(change);
+        } else if pick {
+            self.push(Panel::Pick(Pick::Subject));
+        } else if k.button(ui, "Annulla") {
+            self.back();
+        }
+    }
+
+    pub(super) fn screenshot(&mut self, ui: &mut Ui, k: &mut Kit) {
+        k.title(ui, "Importa da screenshot");
+        k.sub(
+            ui,
+            "Ritaglia la schermata sui tuoi voti. La lettura avviene sul dispositivo.",
+        );
+        if k.primary(ui, "Scegli uno screenshot") {
+            self.send(json!({"op":"scan"}));
+            return;
+        }
+        let Some(model) = &self.register.model else {
+            return;
+        };
+        if self.register.rows.is_empty() {
+            return;
+        }
+        k.body(
+            ui,
+            "Controlla le date. Completa le righe con data vuota prima di importare.",
+        );
+        let mut exclude = None;
+        let mut pick = None;
+        for (i, row) in self.register.rows.iter_mut().enumerate() {
+            ui.push_id(i, |ui| {
+                k.p.card().show(ui, |ui| {
+                    k.heading(ui, format!("Voto {}", i + 1));
+                    k.field(ui, "subject", "Materia", &mut row.subject, "text");
+                    k.field(ui, "raw", "Voto", &mut row.raw, "grade");
+                    k.field(ui, "day", "Data (AAAA-MM-GG)", &mut row.day, "date");
+                    if k.button(ui, &format!("Prova · {}", row.kind)) {
+                        pick = Some(Pick::Ocr(i));
+                    }
+                    if k.danger(ui, "Escludi") {
+                        exclude = Some(i);
+                    }
+                });
+            });
+        }
+        if let Some(i) = exclude {
+            self.register.rows.remove(i);
+            return;
+        }
+        if let Some(pick) = pick {
+            self.push(Panel::Pick(pick));
+            return;
+        }
+        let duplicates = scan::duplicates(&model.book, &self.register.rows);
+        let fresh = duplicates.iter().filter(|&&d| !d).count();
+        if fresh != duplicates.len() {
+            k.sub(
+                ui,
+                "I voti già presenti o ripetuti sono esclusi dall’importazione.",
+            );
+        }
+        if fresh == 0 {
+            k.body(ui, "Nessun nuovo voto");
+        } else if k.primary(ui, &format!("Importa ({fresh})")) {
+            let ids = self
+                .register
+                .rows
+                .iter()
+                .map(|_| uuid::Uuid::new_v4().to_string())
+                .collect();
+            self.save(Change::Import {
+                rows: self.register.rows.clone(),
+                ids,
+                ts: millis(),
+            });
+        }
+    }
+
+    pub(super) fn pick(&mut self, ui: &mut Ui, k: &mut Kit, pick: Pick) {
+        let Some(model) = self.register.model.clone() else {
+            return;
+        };
+        let (title, mut options) = match pick {
+            Pick::Gradient => ("Gradiente", GRADIENTS.to_vec()),
+            Pick::Size => ("Testo", vec!["Standard", "Grande", "Molto grande"]),
+            Pick::Type | Pick::Ocr(_) => ("Tipo di prova", TYPES.to_vec()),
+            Pick::Unused => (
+                "Rimuovi materia senza voti",
+                model
+                    .book
+                    .subjects
+                    .iter()
+                    .filter(|n| model.report.subjects[*n].averages[0].is_none())
+                    .map(String::as_str)
+                    .collect(),
+            ),
+            _ => (
+                "Scegli materia",
+                model.book.subjects.iter().map(String::as_str).collect(),
+            ),
+        };
+        if matches!(pick, Pick::Filter | Pick::Type) {
+            options.insert(0, "Tutte");
+        }
+        k.title(ui, title);
+        for (i, option) in options.into_iter().enumerate() {
+            if !k.button(ui, option) {
+                continue;
+            }
+            self.close();
+            let r = &mut self.register;
+            match pick {
+                Pick::Subject => {
+                    if let Some(editor) = &mut r.editor {
+                        editor.row.subject = option.into();
+                    }
+                }
+                Pick::Simulation => r.target_subject = option.into(),
+                Pick::Filter => r.filter = if i == 0 { String::new() } else { option.into() },
+                Pick::Type => r.filter_type = if i == 0 { String::new() } else { option.into() },
+                Pick::Unused => self.save(Change::RemoveSubject {
+                    name: option.into(),
+                }),
+                Pick::Ocr(i) => {
+                    if let Some(row) = r.rows.get_mut(i) {
+                        row.kind = option.into();
+                    }
+                }
+                Pick::Gradient => {
+                    self.gradient = option.into();
+                    self.appearance("Gradiente", option);
+                }
+                Pick::Size => {
+                    self.size = option.into();
+                    self.appearance("Testo", option);
+                }
+            }
+            return;
+        }
+    }
+
+    pub(super) fn confirm(&mut self, ui: &mut Ui, k: &mut Kit, panel: Panel) {
+        let title = match panel {
+            Panel::Discard => "Scartare la bozza?".into(),
+            Panel::Remove => "Eliminare questo voto?".into(),
+            Panel::EraseAccount => "Eliminare definitivamente account e voti?".into(),
+            Panel::Clear => "Eliminare tutti i voti?".into(),
+            Panel::Restore => format!(
+                "Sostituire il registro con {} voti?",
+                self.register
+                    .backup
+                    .as_ref()
+                    .map(|b| b.grades.len())
+                    .unwrap_or_default()
+            ),
+            _ => return,
+        };
+        k.title(ui, title);
+        if panel == Panel::EraseAccount {
+            if self.register.password_account {
+                k.field(
+                    ui,
+                    "reauth",
+                    "Password attuale",
+                    &mut self.password,
+                    "password",
+                );
+            } else {
+                k.body(ui, "Conferma nuovamente il tuo account Google.");
+            }
+        }
+        let yes = match panel {
+            Panel::Discard => "Scarta",
+            Panel::EraseAccount => "Elimina definitivamente",
+            _ => "Conferma",
+        };
+        if k.danger(ui, yes) {
+            match panel {
+                Panel::Discard => {
+                    self.register.editor = None;
+                    self.close();
+                    self.close();
+                }
+                Panel::Remove => {
+                    if let Some(row) = self.register.selected.clone() {
+                        self.save(Change::Delete { row });
+                    }
+                }
+                Panel::Clear => self.save(Change::Clear),
+                Panel::Restore => {
+                    if let Some(book) = &self.register.backup {
+                        self.busy = true;
+                        self.send(json!({"op":"restore","book":book}));
+                    }
+                }
+                Panel::EraseAccount => {
+                    if self.register.password_account && self.password.is_empty() {
+                        self.message("Inserisci la password attuale.");
+                        return;
+                    }
+                    self.busy = true;
+                    let password = std::mem::take(&mut self.password);
+                    self.send(json!({"op":"erase","password":password}));
+                }
+                _ => {}
+            }
+        } else if k.button(
+            ui,
+            if panel == Panel::Discard {
+                "Continua a scrivere"
+            } else {
+                "Annulla"
+            },
+        ) {
+            self.back();
+        }
+    }
+}
