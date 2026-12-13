@@ -82,7 +82,7 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     constraints {
-        implementation("com.google.protobuf:protobuf-javalite:3.25.5") {
+        implementation("com.google.protobuf:protobuf-javalite:4.37.0") {
             because("GHSA-735f-pc8j-v9w8")
         }
         implementation("com.google.guava:guava:33.7.2-android") {
