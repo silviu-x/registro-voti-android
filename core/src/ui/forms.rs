@@ -9,7 +9,7 @@ impl App {
         k.p.card().show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             k.heading(ui, &g.subject);
-            k.text(ui, grade_label(g), 32., k.p.accent);
+            k.grade_chip(ui, &grade_label(g), g.value, 28.);
             k.body(ui, format!("{} · {}", short(&g.date), g.kind()));
             if !note(g).is_empty() {
                 k.body(ui, note(g));
@@ -227,12 +227,15 @@ impl App {
     }
 
     pub(super) fn pick(&mut self, ui: &mut Ui, k: &mut Kit, pick: Pick) {
+        if matches!(pick, Pick::Gradient | Pick::Size) {
+            self.pick_appearance(ui, k, pick == Pick::Gradient);
+            return;
+        }
         let Some(model) = self.register.model.clone() else {
             return;
         };
         let (title, mut options) = match pick {
-            Pick::Gradient => ("Gradiente", GRADIENTS.to_vec()),
-            Pick::Size => ("Testo", vec!["Standard", "Grande", "Molto grande"]),
+            Pick::Gradient | Pick::Size => unreachable!(),
             Pick::Type | Pick::Ocr(_) => ("Tipo di prova", TYPES.to_vec()),
             Pick::Unused => (
                 "Rimuovi materia senza voti",
@@ -276,17 +279,63 @@ impl App {
                         row.kind = option.into();
                     }
                 }
-                Pick::Gradient => {
-                    self.gradient = option.into();
-                    self.appearance("Gradiente", option);
-                }
-                Pick::Size => {
-                    self.size = option.into();
-                    self.appearance("Testo", option);
-                }
+                Pick::Gradient | Pick::Size => unreachable!(),
             }
             return;
         }
+    }
+
+    fn pick_appearance(&mut self, ui: &mut Ui, k: &mut Kit, gradient: bool) {
+        let (key, title, caption, icon, options): (_, _, _, _, &[&str]) = if gradient {
+            (
+                "Gradiente",
+                "Gradiente",
+                "Scegli i colori del registro.",
+                9,
+                &GRADIENTS,
+            )
+        } else {
+            (
+                "Testo",
+                "Dimensione del testo",
+                "Scegli la dimensione più comoda da leggere.",
+                10,
+                &["Standard", "Grande", "Molto grande"],
+            )
+        };
+        let p = k.p;
+        p.card().inner_margin(24).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            k.notice_header(ui, icon, p.accent, title, caption);
+            for (i, &option) in options.iter().enumerate() {
+                let selected = option
+                    == if gradient {
+                        self.gradient.as_str()
+                    } else {
+                        self.size.as_str()
+                    };
+                let swatch = gradient.then(|| Palette::new(self.light, option));
+                if k.appearance_choice(
+                    ui,
+                    option,
+                    selected,
+                    swatch,
+                    if gradient { 15. } else { [15., 17., 19.][i] },
+                ) {
+                    if gradient {
+                        self.gradient = option.into();
+                    } else {
+                        self.size = option.into();
+                    }
+                    self.appearance(key, option);
+                    self.close();
+                    return;
+                }
+            }
+            if k.button(ui, "Annulla") {
+                self.close();
+            }
+        });
     }
 
     pub(super) fn confirm(&mut self, ui: &mut Ui, k: &mut Kit, panel: Panel) {

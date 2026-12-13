@@ -7,6 +7,7 @@ impl App {
         system_scale: f32,
         resized: bool,
         animate: bool,
+        top_inset: f32,
     ) -> FrameOutput {
         let p = Palette::new(self.light, &self.gradient);
         let multiplier = match self.size.as_str() {
@@ -20,6 +21,7 @@ impl App {
             scale,
             out: FrameOutput::default(),
             resized,
+            animate,
         };
         if ctx.style().visuals.dark_mode != p.dark {
             ctx.set_visuals(if p.dark {
@@ -54,7 +56,7 @@ impl App {
             self.release_speed = 0.;
         }
         let progress = if animate {
-            ((now - self.screen_since) as f32 / 0.24).clamp(0., 1.)
+            ((now - self.screen_since) as f32 / 0.26).clamp(0., 1.)
         } else {
             1.
         };
@@ -67,6 +69,7 @@ impl App {
             kit::background(ui, full, p);
             let width = full.width().min(660.);
             let mut viewport = Rect::from_center_size(full.center(), vec2(width, full.height()));
+            viewport.min.y += top_inset.clamp(0., viewport.height());
             if can_navigate {
                 let stacked = width < 350. || scale > 1.3;
                 let height = if stacked && full.height() > 440. {
@@ -131,7 +134,7 @@ impl App {
                     if self.busy {
                         ui.disable();
                     }
-                    ui.set_opacity(0.86 + 0.14 * eased);
+                    ui.set_opacity(0.24 + 0.76 * eased);
                     let mut scroll = ScrollArea::vertical()
                         .id_salt(id)
                         .auto_shrink([false, false]);
@@ -212,6 +215,11 @@ impl App {
                     p.soft.gamma_multiply(highlight),
                 );
             }
+            let pressed = kit.pressed(ui, &hit);
+            if pressed > 0. {
+                ui.painter()
+                    .circle_filled(center, 16., ink.gamma_multiply(0.12 * pressed));
+            }
             kit::symbol(ui, center, i, ink);
             let label = if width >= 100. { TABS[i] } else { small[i] };
             let size = (11.5 * kit.scale)
@@ -238,11 +246,13 @@ impl App {
                 panel,
                 Panel::Message
                     | Panel::ScanEmpty(_)
+                    | Panel::Calendar
                     | Panel::Discard
                     | Panel::Remove
                     | Panel::Clear
                     | Panel::Restore
                     | Panel::Update
+                    | Panel::Pick(Pick::Gradient | Pick::Size)
             ) && kit.button(ui, "‹  Indietro")
             {
                 self.back();
@@ -255,6 +265,7 @@ impl App {
                 Panel::Edit => self.editor(ui, kit),
                 Panel::Screenshot => self.screenshot(ui, kit),
                 Panel::ScanEmpty(recognized) => self.scan_empty(ui, kit, recognized),
+                Panel::Calendar => self.cutoff_calendar(ui, kit),
                 Panel::Pick(pick) => self.pick(ui, kit, pick),
                 Panel::Message => {
                     kit.title(ui, &self.message);
@@ -303,7 +314,7 @@ impl App {
             });
             if tab != 5 {
                 let (r, hit) = ui.allocate_exact_size(vec2(48., 48.), Sense::click());
-                ui.painter().rect_filled(r, 16, kit.p.accent);
+                kit.press_fill(ui, r, 16, &hit, kit.p.accent, kit.p.on_accent);
                 kit::symbol(ui, r.center(), 6, kit.p.on_accent);
                 kit.node(ui, r, "button", "+ Nuovo voto");
                 if hit.clicked() {

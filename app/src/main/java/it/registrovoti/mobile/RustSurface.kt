@@ -45,6 +45,7 @@ internal class RustSurface(
     private val touchSettings = ViewConfiguration.get(context)
     private var touchVelocity: VelocityTracker? = null
     @Volatile private var animatePages = true
+    @Volatile var topInset = 0
     @Volatile private var paused = false
     private val es = if (context.getSystemService(ActivityManager::class.java)
             .deviceConfigurationInfo.reqGlEsVersion >= 0x30000) 3 else 2
@@ -63,7 +64,7 @@ internal class RustSurface(
             override fun onDrawFrame(gl:GL10?) {
                 if (paused || w<=0 || h<=0) return
                 val result=JSONObject(Rust.frame(services.session,w,h,resources.displayMetrics.density,
-                    resources.configuration.fontScale,SystemClock.elapsedRealtimeNanos()/1.0e9,animatePages,services.drain()))
+                    resources.configuration.fontScale,topInset,SystemClock.elapsedRealtimeNanos()/1.0e9,animatePages,services.drain()))
                 val delay=result.getLong("delay")
                 if (delay==0L) requestRender()
                 post {

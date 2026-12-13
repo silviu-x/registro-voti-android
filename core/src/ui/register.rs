@@ -2,14 +2,6 @@ use super::*;
 use crate::book::date;
 use egui::{Shape, Stroke};
 
-fn grade_color(p: Palette, value: f64) -> egui::Color32 {
-    if value >= 6.0 {
-        p.good
-    } else {
-        p.danger
-    }
-}
-
 impl App {
     pub(super) fn home(&mut self, ui: &mut Ui, k: &mut Kit, m: &Model) {
         let r = &m.report;
@@ -150,14 +142,8 @@ impl App {
             caption.push('\n');
             caption.push_str(note(g));
         }
-        if k.row(
-            ui,
-            &g.subject,
-            &caption,
-            &grade_label(g),
-            grade_color(k.p, g.value),
-        )
-        .clicked()
+        if k.row(ui, &g.subject, &caption, &grade_label(g), Some(g.value))
+            .clicked()
         {
             self.register.selected = Some(g.clone());
             self.push(Panel::Actions);
@@ -231,8 +217,7 @@ impl App {
             format!("{n} voti")
         };
         let mean = stats.averages[period];
-        let color = mean.map(|n| grade_color(k.p, n)).unwrap_or(k.p.muted);
-        if k.row(ui, name, &caption, &display(mean), color).clicked() {
+        if k.row(ui, name, &caption, &display(mean), mean).clicked() {
             self.register.subject = name.to_owned();
             self.register.subject_chart = usize::MAX;
             self.push(Panel::Details);
@@ -323,12 +308,11 @@ impl App {
                     let mut period = |ui: &mut Ui, i: usize| {
                         let n = averages[i];
                         k.sub(ui, PERIODS[i]);
-                        k.text(
-                            ui,
-                            display(n),
-                            21.,
-                            n.map(|v| grade_color(k.p, v)).unwrap_or(k.p.muted),
-                        );
+                        if let Some(value) = n {
+                            k.grade_chip(ui, &number(value), value, 21.);
+                        } else {
+                            k.text(ui, "—", 21., k.p.muted);
+                        }
                         if estimates {
                             if let Some(value) = n {
                                 k.sub(ui, format!("Stima  {}", value.round()));

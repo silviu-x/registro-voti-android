@@ -1,3 +1,4 @@
+mod calendar;
 mod forms;
 mod kit;
 mod register;
@@ -51,6 +52,7 @@ enum Panel {
     Edit,
     Screenshot,
     ScanEmpty(bool),
+    Calendar,
     Pick(Pick),
     Discard,
     Remove,
@@ -167,7 +169,6 @@ struct Register {
     target: String,
     general: bool,
     hypothetical: String,
-    cutoff: String,
     new_subject: String,
     editor: Option<Editor>,
     rows: Vec<Row>,
@@ -197,6 +198,7 @@ pub struct App {
     toast_until: f64,
     screen: Option<(usize, Option<Panel>, bool, bool)>,
     screen_since: f64,
+    calendar: Option<(time::Date, time::Date)>,
     fling: f32,
     scroll_y: f32,
     release_speed: f32,
@@ -220,7 +222,9 @@ impl App {
         self.stack.push(panel);
     }
     fn close(&mut self) {
-        self.stack.pop();
+        if self.stack.pop() == Some(Panel::Calendar) {
+            self.calendar = None;
+        }
     }
 
     fn message(&mut self, text: impl Into<String>) {
@@ -282,12 +286,6 @@ impl App {
             });
         match parsed {
             Ok(data) => {
-                if r.model
-                    .as_ref()
-                    .is_none_or(|m| m.book.settings.cutoff != data.book.settings.cutoff)
-                {
-                    r.cutoff = data.book.settings.cutoff.clone();
-                }
                 if !data.book.subjects.contains(&r.target_subject) {
                     r.target_subject = data.book.subjects.first().cloned().unwrap_or_default();
                 }

@@ -2,6 +2,30 @@ use super::*;
 use egui::{Pos2, RawInput};
 
 #[test]
+fn grade_badges_have_readable_threshold_colors() {
+    let colors = |value| kit::grade_colors(value).0;
+    let red = colors(4.99);
+    let yellow = colors(5.);
+    let green = colors(6.);
+    assert!(red.r() > red.g() && red.g() < red.b());
+    assert!(yellow.r() > yellow.g() && yellow.g() > yellow.b());
+    assert!(green.g() > green.r() && green.g() > green.b());
+    assert_ne!(colors(5.99), green);
+    for pair in [6., 7., 8., 9., 10.].windows(2) {
+        assert!(colors(pair[0]).g() > colors(pair[1]).g());
+    }
+    for step in 200..=1000 {
+        let (fill, ink) = kit::grade_colors(f64::from(step) / 100.);
+        let luminance = |color| {
+            let c = egui::Rgba::from(color);
+            0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
+        };
+        let (a, b) = (luminance(fill), luminance(ink));
+        assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
+    }
+}
+
+#[test]
 fn text_and_status_colors_contrast_in_all_eight_palettes() {
     fn luminance(c: egui::Color32) -> f32 {
         let channel = |x: u8| {
@@ -54,7 +78,7 @@ fn frame(app: &mut App, width: f32, height: f32, scale: f32) -> Vec<Value> {
         ..Default::default()
     };
     let _ = ctx.run(input, |ctx| {
-        nodes = app.draw(ctx, scale, true, true).nodes;
+        nodes = app.draw(ctx, scale, true, true, 0.).nodes;
     });
     serde_json::from_value(json!(nodes)).unwrap()
 }
@@ -93,7 +117,7 @@ fn keyboard_corrections_keep_multiline_notes_and_ignore_stale_fields() {
             events,
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| frame = app.draw(ctx, 1., false, true));
+        let _ = ctx.run(input, |ctx| frame = app.draw(ctx, 1., false, true, 0.));
         frame
     };
     let fields = serde_json::to_value(render(&mut app, vec![]).nodes).unwrap();
@@ -286,7 +310,7 @@ fn update_card_keeps_the_release_link_and_can_be_dismissed() {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| out = app.draw(ctx, 2., false, false));
+            let _ = ctx.run(input, |ctx| out = app.draw(ctx, 2., false, false, 0.));
             serde_json::to_value(out.nodes).unwrap()
         };
         let nodes = render(&mut app, vec![]);
@@ -335,7 +359,9 @@ fn page_entrance_fades_without_moving_controls() {
             ..Default::default()
         };
         let mut nodes = Vec::new();
-        let out = context.run(input, |ctx| nodes = app.draw(ctx, 1., false, animate).nodes);
+        let out = context.run(input, |ctx| {
+            nodes = app.draw(ctx, 1., false, animate, 0.).nodes
+        });
         let card_alpha = out.shapes.iter().find_map(|s| match &s.shape {
             egui::Shape::Rect(rect) if rect.corner_radius == egui::CornerRadius::same(20) => {
                 Some(rect.fill.a())
@@ -348,10 +374,10 @@ fn page_entrance_fades_without_moving_controls() {
     app.push(Panel::ScanEmpty(true));
     let entering = render(&mut app, 1., true);
     let mid = render(&mut app, 1.12, true);
-    let settled = render(&mut app, 1.25, true);
+    let settled = render(&mut app, 1.27, true);
     assert_eq!(entering.0, settled.0);
     assert_eq!(mid.0, settled.0);
-    assert!(entering.1.unwrap() >= 219 && entering.1 < mid.1);
+    assert!(entering.1.unwrap() >= 60 && entering.1 < mid.1);
     assert!(mid.1 < settled.1 && settled.1 == Some(255));
     app.close();
     render(&mut app, 2., false);

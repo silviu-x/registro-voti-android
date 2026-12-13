@@ -78,7 +78,7 @@ impl Renderer {
         &mut self,
         app: &mut App,
         size: [u32; 2],
-        [density, scale]: [f32; 2],
+        [density, scale, top_inset]: [f32; 3],
         time: f64,
         animate_pages: bool,
         events: Vec<Value>,
@@ -196,7 +196,13 @@ impl Renderer {
         }
         let mut frame = Default::default();
         let out = self.ctx.run(input, |ctx| {
-            frame = app.draw(ctx, scale, self.size != size, animate_pages)
+            frame = app.draw(
+                ctx,
+                scale,
+                self.size != size,
+                animate_pages,
+                top_inset / density,
+            )
         });
         self.size = size;
         let shapes = self.ctx.tessellate(out.shapes, out.pixels_per_point);
@@ -257,6 +263,7 @@ pub extern "system" fn Java_it_registrovoti_mobile_Rust_frame<'local>(
     height: i32,
     density: f32,
     scale: f32,
+    top_inset: i32,
     time: f64,
     animate_pages: jboolean,
     events: JString<'local>,
@@ -270,7 +277,7 @@ pub extern "system" fn Java_it_registrovoti_mobile_Rust_frame<'local>(
                 current.as_mut().unwrap().frame(
                     app,
                     [width as u32, height as u32],
-                    [density, scale],
+                    [density, scale, top_inset as f32],
                     time,
                     animate_pages,
                     events,

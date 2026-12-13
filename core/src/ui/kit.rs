@@ -34,6 +34,26 @@ fn mix(a: Color, b: Color, t: f32) -> Color {
     a.lerp_to_gamma(b, t)
 }
 
+pub(super) fn grade_colors(value: f64) -> (Color, Color) {
+    let (low, high, t) = if value >= 6. {
+        ([172, 233, 178], [16, 86, 51], (value - 6.) / 4.)
+    } else if value >= 5. {
+        ([245, 186, 47], [254, 228, 129], value - 5.)
+    } else {
+        ([155, 34, 57], [249, 156, 159], (value - 2.) / 3.)
+    };
+    let rgb = |[r, g, b]: [u8; 3]| Color::from_rgb(r, g, b);
+    let fill = mix(rgb(low), rgb(high), t.clamp(0., 1.) as f32);
+    let linear = egui::Rgba::from(fill);
+    let luminance = 0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b();
+    let ink = if luminance > 0.179 {
+        Color::BLACK
+    } else {
+        Color::WHITE
+    };
+    (fill, ink)
+}
+
 impl Palette {
     pub fn new(light: bool, gradient: &str) -> Self {
         let rgb = Color::from_rgb;
@@ -93,9 +113,38 @@ pub struct Kit {
     pub scale: f32,
     pub out: FrameOutput,
     pub resized: bool,
+    pub animate: bool,
 }
 
 impl Kit {
+    pub fn pressed(&self, ui: &Ui, response: &Response) -> f32 {
+        let down = response.is_pointer_button_down_on() || response.clicked();
+        if self.animate {
+            ui.ctx().animate_bool_with_time(
+                response.id.with("press"),
+                down,
+                if down { 0.055 } else { 0.15 },
+            )
+        } else {
+            f32::from(down)
+        }
+    }
+
+    pub fn press_fill(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        radius: u8,
+        response: &Response,
+        fill: Color,
+        ink: Color,
+    ) {
+        let press = self.pressed(ui, response);
+        let inset = if self.animate { 1.4 * press } else { 0. };
+        ui.painter()
+            .rect_filled(rect.shrink(inset), radius, mix(fill, ink, 0.12 * press));
+    }
+
     pub fn node(&mut self, ui: &Ui, rect: Rect, role: &'static str, label: &str) {
         let r = ui.clip_rect().intersect(rect);
         if !r.is_positive() || label.is_empty() {
@@ -129,6 +178,15 @@ impl Kit {
         self.text(ui, label, 13.0, self.p.muted);
     }
 
+    pub fn grade_chip(&mut self, ui: &mut Ui, label: &str, value: f64, font: f32) {
+        let (fill, ink) = grade_colors(value);
+        Frame::new()
+            .fill(fill)
+            .corner_radius(10)
+            .inner_margin(Margin::symmetric(10, 4))
+            .show(ui, |ui| self.text(ui, label, font, ink));
+    }
+
     pub fn notice_header(&mut self, ui: &mut Ui, icon: usize, ink: Color, title: &str, body: &str) {
         ui.vertical_centered(|ui| {
             let (badge, _) = ui.allocate_exact_size(vec2(68., 68.), Sense::hover());
@@ -139,6 +197,61 @@ impl Kit {
             self.title(ui, title);
             self.body(ui, body);
         });
+    }
+
+    pub fn appearance_choice(
+        &mut self,
+        ui: &mut Ui,
+        label: &str,
+        selected: bool,
+        swatch: Option<Palette>,
+        size: f32,
+    ) -> bool {
+        let p = self.p;
+        let width = ui.available_width();
+        let leading = if swatch.is_some() { 48. } else { 14. };
+        let painter = ui.painter().clone();
+        let galley = painter.layout(
+            label.into(),
+            FontId::proportional(size * self.scale),
+            p.ink,
+            (width - leading - 38.).max(20.),
+        );
+        let (rect, hit) = ui.allocate_exact_size(
+            vec2(width, (galley.size().y + 22.).max(52.)),
+            Sense::click(),
+        );
+        self.press_fill(ui, rect, 14, &hit, p.soft, p.ink);
+        if let Some(colors) = swatch {
+            let chip =
+                Rect::from_center_size(pos2(rect.left() + 24., rect.center().y), vec2(27., 27.));
+            painter.rect_filled(chip, 8, colors.accent);
+            painter.circle_filled(chip.center() + vec2(3., -3.), 6., colors.glow);
+        }
+        painter.galley(
+            pos2(
+                rect.left() + leading,
+                rect.center().y - galley.size().y * 0.5,
+            ),
+            galley,
+            p.ink,
+        );
+        if selected {
+            painter.rect_stroke(
+                rect,
+                14,
+                Stroke::new(1.3_f32, p.accent),
+                egui::StrokeKind::Inside,
+            );
+            symbol(ui, pos2(rect.right() - 19., rect.center().y), 2, p.accent);
+        }
+        self.node(
+            ui,
+            rect,
+            if selected { "selected" } else { "button" },
+            label,
+        );
+        hit.clicked()
     }
 
     pub fn button(&mut self, ui: &mut Ui, label: &str) -> bool {
@@ -171,12 +284,7 @@ impl Kit {
             Sense::click(),
         );
         if ui.is_rect_visible(r) {
-            let color = if response.is_pointer_button_down_on() {
-                mix(fill, ink, 0.12)
-            } else {
-                fill
-            };
-            ui.painter().rect_filled(r, 14, color);
+            self.press_fill(ui, r, 14, &response, fill, ink);
             ui.painter()
                 .galley(r.center() - galley.size() * 0.5, galley, ink);
             self.node(ui, r, "button", label);
@@ -285,13 +393,20 @@ impl Kit {
                 vec2(piece, height),
             );
             let hit = ui.interact(r, ui.auto_id_with(("segment", i)), Sense::click());
-            ui.painter().rect_filled(
+            self.press_fill(
+                ui,
                 r,
                 12,
+                &hit,
                 if i == selected {
                     self.p.accent
                 } else {
                     self.p.soft
+                },
+                if i == selected {
+                    self.p.on_accent
+                } else {
+                    self.p.ink
                 },
             );
             ui.painter()
@@ -315,8 +430,11 @@ impl Kit {
         title: &str,
         subtitle: &str,
         value: &str,
-        ink: Color,
+        grade: Option<f64>,
     ) -> Response {
+        let (fill, ink) = grade
+            .map(grade_colors)
+            .unwrap_or((self.p.soft, self.p.muted));
         let width = ui.available_width();
         let painter = ui.painter().clone();
         let badge = painter.layout(
@@ -342,15 +460,7 @@ impl Kit {
         let h = (heading.size().y + note.size().y + 25.).max(badge.size().y + 26.);
         let (r, res) = ui.allocate_exact_size(vec2(width, h.max(66.)), Sense::click());
         if ui.is_rect_visible(r) {
-            painter.rect_filled(
-                r,
-                15,
-                if res.is_pointer_button_down_on() {
-                    self.p.soft
-                } else {
-                    self.p.card
-                },
-            );
+            self.press_fill(ui, r, 15, &res, self.p.card, self.p.ink);
             painter.rect_stroke(
                 r,
                 15,
@@ -361,7 +471,7 @@ impl Kit {
                 pos2(r.right() - gutter * 0.5 - 6., r.center().y),
                 vec2(gutter - 10., (badge.size().y + 12.).max(38.)),
             );
-            painter.rect_filled(area, 12, mix(ink, self.p.card, 0.86));
+            painter.rect_filled(area, 12, fill);
             painter.galley(area.center() - badge.size() * 0.5, badge, ink);
             let y = r.center().y - (heading.size().y + note.size().y + 4.) * 0.5;
             painter.galley(
@@ -560,6 +670,17 @@ pub fn symbol(ui: &Ui, center: Pos2, icon: usize, ink: Color) {
             line(&[(0., -9.), (0., 4.)]);
             line(&[(-5., -1.), (0., 4.), (5., -1.)]);
             line(&[(-9., 4.), (-9., 9.), (9., 9.), (9., 4.)]);
+        }
+        9 => {
+            painter.circle_stroke(center, 9.5, Stroke::new(1.9_f32, ink));
+            for (x, y) in [(-4., -1.), (0., -5.), (4., -1.), (0., 4.)] {
+                painter.circle_filled(center + vec2(x, y), 1.4, ink);
+            }
+        }
+        10 => {
+            line(&[(-8., 7.), (-2., -8.), (4., 7.)]);
+            line(&[(-6., 2.), (2., 2.)]);
+            line(&[(6., 7.), (6., 0.), (10., 0.), (10., 7.)]);
         }
         _ => {
             painter.text(

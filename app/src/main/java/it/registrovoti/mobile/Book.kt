@@ -12,7 +12,7 @@ internal object Rust {
     init { System.loadLibrary("registro_android") }
 
     external fun surface(esVersion: Int)
-    external fun frame(session: Long, width: Int, height: Int, density: Float, scale: Float, time: Double, animatePages: Boolean, events: String): String
+    external fun frame(session: Long, width: Int, height: Int, density: Float, scale: Float, topInset: Int, time: Double, animatePages: Boolean, events: String): String
     external fun release(session: Long)
     private external fun execute(request: String, pixels: IntArray?): String
 
