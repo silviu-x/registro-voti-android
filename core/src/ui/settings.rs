@@ -90,17 +90,12 @@ impl App {
     pub(super) fn settings(&mut self, ui: &mut Ui, k: &mut Kit, m: &Model) {
         k.p.card().show(ui, |ui| {
             k.heading(ui, "Registro scolastico");
-            k.field(
+            k.sub(ui, "Fine primo quadrimestre");
+            if k.button(
                 ui,
-                "cutoff",
-                "Fine primo quadrimestre",
-                &mut self.register.cutoff,
-                "date",
-            );
-            if k.button(ui, "Salva data") {
-                self.save(Change::Cutoff {
-                    cutoff: self.register.cutoff.clone(),
-                });
+                &format!("Scegli data · {}", short(&m.book.settings.cutoff)),
+            ) {
+                self.open_cutoff_calendar(&m.book.settings.cutoff);
             }
             k.sub(ui, "Media generale");
             let all = m.book.settings.mode == Mode::All;

@@ -1,7 +1,9 @@
 package it.registrovoti.mobile
 
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
@@ -31,9 +33,11 @@ class MainActivity : ComponentActivity() {
         services.file("export", it)
     }
 
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT < 35) window.statusBarColor = Color.TRANSPARENT
         val root = FrameLayout(this)
         screen = RustSurface(this, services, ::command)
         services.wake = screen::requestRender
@@ -41,7 +45,9 @@ class MainActivity : ComponentActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val area = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-            view.setPadding(area.left,area.top,area.right,area.bottom)
+            view.setPadding(area.left,0,area.right,area.bottom)
+            screen.topInset = area.top
+            screen.requestRender()
             insets
         }
         setContentView(root)
