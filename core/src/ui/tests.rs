@@ -77,6 +77,61 @@ fn privacy_precedes_login_and_password_is_private() {
 }
 
 #[test]
+fn keyboard_corrections_keep_multiline_notes_and_ignore_stale_fields() {
+    let mut app = App {
+        accepted: true,
+        today: "2026-10-12".into(),
+        ..App::default()
+    };
+    open(&mut app, "guest");
+    app.edit(None);
+    let ctx = Context::default();
+    let render = |app: &mut App, events| {
+        let mut frame = FrameOutput::default();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400., 1600.))),
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| frame = app.draw(ctx, 1., false));
+        frame
+    };
+    let fields = serde_json::to_value(render(&mut app, vec![]).nodes).unwrap();
+    let bounds = &fields
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f[1] == "field" && f[2] == "Nota")
+        .unwrap()[0];
+    let pos = pos2(
+        bounds[0].as_f64().unwrap() as f32 + 22.,
+        bounds[1].as_f64().unwrap() as f32 + 20.,
+    );
+    let tap = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    render(&mut app, vec![egui::Event::PointerMoved(pos), tap(true)]);
+    let focus = render(&mut app, vec![tap(false)]).ime;
+    assert!(focus.starts_with("note:"));
+    let text = "Città 📖\nprova";
+    let mut edit = json!({"field":focus, "owner":"guest", "note":[text, 7, 7]});
+    app.edit_note(&ctx, &edit);
+    assert_eq!(render(&mut app, vec![]).note, Some((text.into(), 7, 7)));
+    edit["note"] = json!(["altro", 5, 5]);
+    edit["owner"] = json!("user:other");
+    app.edit_note(&ctx, &edit);
+    edit["owner"] = json!("guest");
+    edit["field"] = json!("note:old");
+    app.edit_note(&ctx, &edit);
+    assert_eq!(app.register.editor.as_ref().unwrap().note, text);
+    let after = render(&mut app, vec![egui::Event::Text("!".into())]);
+    assert_eq!(after.note, Some(("Città 📖!\nprova".into(), 8, 8)));
+}
+
+#[test]
 fn drafts_follow_only_their_owner_and_back_needs_confirmation() {
     let mut app = App {
         accepted: true,

@@ -8,6 +8,8 @@ import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
+import android.text.Selection
+import android.text.SpannableStringBuilder
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -32,6 +34,9 @@ internal class RustSurface(
 ) : GLSurfaceView(context) {
     private val keyboard = context.getSystemService(InputMethodManager::class.java)
     private var ime = ""
+    private var note: JSONArray? = null
+    private var noteRevision = 0L
+    private var noteConnection: NoteConnection? = null
     private val controls = Controls(this)
     private val redraw = Runnable { requestRender() }
     @Volatile private var paused = false
@@ -59,7 +64,14 @@ internal class RustSurface(
                     if (paused || !isAttachedToWindow) return@post
                     result.optJSONArray("nodes")?.let { controls.update(it) }
                     val focus=result.getString("ime")
-                    if (ime!=focus) {
+                    val snapshot=result.optJSONArray("note")
+                    // A frame in flight must not roll back text already entered on the UI thread.
+                    val moved = snapshot!=null && result.optLong("revision")==noteRevision &&
+                        snapshot.toString()!=note?.toString()
+                    if (ime!=focus || moved) {
+                        noteConnection=null
+                        note=snapshot
+                        noteRevision=result.optLong("revision")
                         ime=focus
                         if (focus.isEmpty()) keyboard.hideSoftInputFromWindow(windowToken,0)
                         else {
@@ -149,6 +161,10 @@ internal class RustSurface(
         }
         info.imeOptions=EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
             if (kind=="note") EditorInfo.IME_ACTION_NONE else EditorInfo.IME_ACTION_DONE
+        if (kind=="note") {
+            val initial = note ?: return null
+            return NoteConnection(initial, info).also { noteConnection=it }
+        }
         return object: BaseInputConnection(this,true) {
             private var composing: String? = null
             override fun setComposingText(text:CharSequence?, newCursorPosition:Int):Boolean {
@@ -177,6 +193,48 @@ internal class RustSurface(
                 services.event("blur")
                 return true
             }
+        }
+    }
+
+    // Let Android apply the entire IME edit, including corrections that replace an earlier word.
+    private inner class NoteConnection(initial: JSONArray, info: EditorInfo) :
+        BaseInputConnection(this@RustSurface, true) {
+        private val owner = services.owner
+        private val buffer = SpannableStringBuilder(initial.getString(0))
+        private var depth = 0
+
+        init {
+            info.initialSelStart = Character.offsetByCodePoints(buffer, 0, initial.getInt(1))
+            info.initialSelEnd = Character.offsetByCodePoints(buffer, 0, initial.getInt(2))
+            Selection.setSelection(buffer, info.initialSelStart, info.initialSelEnd)
+        }
+
+        override fun getEditable() = buffer
+        override fun beginBatchEdit(): Boolean { depth++; return true }
+        override fun endBatchEdit(): Boolean {
+            if (depth>0) depth--
+            publish()
+            return depth>0
+        }
+
+        override fun setSelection(start: Int, end: Int) =
+            super.setSelection(start, end).also { publish() }
+
+        private fun publish() {
+            if (depth!=0 || this!==noteConnection || services.owner!=owner) return
+            val start = Selection.getSelectionStart(buffer)
+            val end = Selection.getSelectionEnd(buffer)
+            if (start<0 || end<0) return
+            val next = JSONArray().put(buffer.toString())
+                .put(Character.codePointCount(buffer, 0, start))
+                .put(Character.codePointCount(buffer, 0, end))
+            if (next.toString()!=note?.toString()) {
+                note = next
+                services.event("noteEdit", "owner" to owner, "field" to ime,
+                    "note" to next, "revision" to ++noteRevision)
+            }
+            keyboard.updateSelection(this@RustSurface, start, end,
+                getComposingSpanStart(buffer), getComposingSpanEnd(buffer))
         }
     }
 

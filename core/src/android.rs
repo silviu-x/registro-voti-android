@@ -24,6 +24,8 @@ struct Renderer {
     painter: Painter,
     _gles: Library,
     nodes: Vec<Node>,
+    note: Option<(String, usize, usize)>,
+    note_revision: u64,
     size: [u32; 2],
 }
 
@@ -65,6 +67,8 @@ impl Renderer {
             painter,
             _gles: gles,
             nodes: Vec::new(),
+            note: None,
+            note_revision: 0,
             size: [0, 0],
         }
     }
@@ -144,6 +148,10 @@ impl Renderer {
                         modifiers: Modifiers::NONE,
                     });
                 }
+                "noteEdit" => {
+                    app.edit_note(&self.ctx, &event);
+                    self.note_revision = event["revision"].as_u64().unwrap_or_default();
+                }
                 "text" => input.events.push(Event::Text(text.into())),
                 "preedit" => input
                     .events
@@ -196,6 +204,11 @@ impl Renderer {
             .min(60_000) as u32;
         let mut result =
             json!({"delay":delay, "commands":std::mem::take(&mut app.commands), "ime":frame.ime});
+        if frame.note != self.note {
+            self.note = frame.note;
+            result["note"] = json!(self.note);
+            result["revision"] = json!(self.note_revision);
+        }
         if frame.nodes != self.nodes {
             self.nodes = frame.nodes;
             result["nodes"] = json!(self.nodes);

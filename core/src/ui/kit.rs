@@ -8,6 +8,7 @@ use serde::Serialize;
 pub struct FrameOutput {
     pub nodes: Vec<Node>,
     pub ime: String,
+    pub note: Option<(String, usize, usize)>,
 }
 
 #[derive(Serialize, PartialEq)]
@@ -213,6 +214,16 @@ impl Kit {
         }
         if response.has_focus() {
             self.out.ime = format!("{kind}:{}", widget_id.value());
+            // The Android keyboard needs the selection when a touch or hardware key moves it.
+            if kind == "note" {
+                let selection = TextEdit::load_state(ui.ctx(), widget_id)
+                    .and_then(|state| state.cursor.char_range());
+                let end = text.chars().count();
+                let (anchor, cursor) = selection
+                    .map(|r| (r.secondary.index.min(end), r.primary.index.min(end)))
+                    .unwrap_or((end, end));
+                self.out.note = Some((text.clone(), anchor, cursor));
+            }
             if response.gained_focus() || self.resized {
                 response.scroll_to_me(Some(Align::Center));
             }

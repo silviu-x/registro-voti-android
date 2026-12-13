@@ -374,6 +374,43 @@ impl App {
         }
     }
 
+    pub fn edit_note(&mut self, ctx: &Context, event: &Value) {
+        use egui::{text::CCursor, text::CCursorRange, TextEdit};
+        if self.busy
+            || self.stack.last() != Some(&Panel::Edit)
+            || event["owner"] != self.register.owner
+        {
+            return;
+        }
+        let Some(id) = ctx.memory(|m| m.focused()) else {
+            return;
+        };
+        if event["field"] != format!("note:{}", id.value()) {
+            return;
+        }
+        let Some(editor) = self.register.editor.as_mut() else {
+            return;
+        };
+        let Some(text) = event["note"][0].as_str() else {
+            return;
+        };
+        let mut state = TextEdit::load_state(ctx, id).unwrap_or_default();
+        let end = text.chars().count();
+        let cursor = |i: usize| {
+            CCursor::new(
+                event["note"][i]
+                    .as_u64()
+                    .unwrap_or(end as u64)
+                    .min(end as u64) as usize,
+            )
+        };
+        state
+            .cursor
+            .set_char_range(Some(CCursorRange::two(cursor(1), cursor(2))));
+        TextEdit::store_state(ctx, id, state);
+        editor.note = text.to_owned();
+    }
+
     pub fn event(&mut self, event: Value) {
         let action = event["event"].as_str().unwrap_or_default();
         let string = |key: &str| event[key].as_str().unwrap_or_default().to_owned();

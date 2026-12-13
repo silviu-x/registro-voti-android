@@ -127,6 +127,7 @@ impl App {
                 }
             });
             kit.out.ime.clear();
+            kit.out.note = None;
             ctx.request_repaint();
         }
         kit.out

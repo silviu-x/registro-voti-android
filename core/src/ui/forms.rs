@@ -83,7 +83,9 @@ impl App {
                     editor.row.kind = pair[i].into();
                 }
             }
-            k.field(ui, "note", "Nota", &mut editor.note, "note");
+            ui.push_id(&editor.id, |ui| {
+                k.field(ui, "note", "Nota", &mut editor.note, "note");
+            });
             let another = creating && k.button(ui, "Salva e aggiungi un altro");
             save = k.primary(ui, "Salva voto") || another;
             if save {
