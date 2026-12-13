@@ -452,6 +452,45 @@ fn new_grade_popup_preserves_the_page_and_confirms_before_discarding() {
 }
 
 #[test]
+fn screenshot_submenu_keeps_the_manual_draft_and_reviews_rows_in_a_popup() {
+    let mut app = App {
+        accepted: true,
+        ..App::default()
+    };
+    open(&mut app, "guest");
+    app.register.tab = 2;
+    app.edit(None);
+    app.register.editor.as_mut().unwrap().row.raw = "7+".into();
+    app.push(Panel::Screenshot);
+
+    let chooser = frame(&mut app, 390., 900., 1.);
+    assert!(chooser.iter().any(|n| n[2] == "Scegli uno screenshot"));
+    assert!(chooser.iter().any(|n| n[2] == "Torna a Nuovo voto"));
+    assert!(!chooser
+        .iter()
+        .any(|n| n[2] == "‹  Indietro" || n[2] == "Salva voto"));
+
+    app.event(json!({"event":"scan","owner":"guest","rows":[
+        {"subject":"Matematica","raw":"8","day":"2026-10-12","type":"Scritto"}
+    ]}));
+    let review = frame(&mut app, 390., 900., 1.);
+    assert!(review.iter().any(|n| n[2] == "Rivedi i voti"));
+    assert!(review.iter().any(|n| n[2] == "Importa (1)"));
+    assert!(!review
+        .iter()
+        .any(|n| n[2] == "‹  Indietro" || n[2] == "Salva voto"));
+
+    app.push(Panel::Pick(Pick::Ocr(0)));
+    app.back();
+    assert_eq!(app.register.rows[0].day, "2026-10-12");
+    app.back();
+    assert_eq!(app.stack.last(), Some(&Panel::Edit));
+    assert_eq!(app.register.editor.as_ref().unwrap().row.raw, "7+");
+    assert!(app.register.rows.is_empty());
+    assert_eq!(app.register.tab, 2);
+}
+
+#[test]
 fn calendar_popup_keeps_the_settings_page_and_hides_its_controls_from_accessibility() {
     let mut app = App {
         accepted: true,

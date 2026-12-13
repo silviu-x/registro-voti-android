@@ -66,7 +66,7 @@ enum Panel {
 
 impl Panel {
     fn is_popup(self) -> bool {
-        !matches!(self, Self::Privacy | Self::Details | Self::Screenshot)
+        !matches!(self, Self::Privacy | Self::Details)
     }
 }
 

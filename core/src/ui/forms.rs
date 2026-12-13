@@ -145,19 +145,31 @@ impl App {
     }
 
     pub(super) fn screenshot(&mut self, ui: &mut Ui, k: &mut Kit) {
-        k.title(ui, "Importa da screenshot");
-        k.sub(
-            ui,
-            "Ritaglia la schermata sui tuoi voti. La lettura avviene sul dispositivo.",
-        );
-        if k.primary(ui, "Scegli uno screenshot") {
-            self.send(json!({"op":"scan"}));
+        if self.register.rows.is_empty() {
+            k.notice_header(
+                ui,
+                7,
+                k.p.accent,
+                "Importa da screenshot",
+                "Ritaglia lo screenshot intorno ai voti. La lettura avviene sul dispositivo.",
+            );
+            if k.primary(ui, "Scegli uno screenshot") {
+                self.send(json!({"op":"scan"}));
+            } else if k.button(ui, "Torna a Nuovo voto") {
+                self.back();
+            }
             return;
         }
+        if k.button(ui, "‹  Torna a Nuovo voto") {
+            self.back();
+            return;
+        }
+        k.title(ui, "Rivedi i voti");
         let Some(model) = &self.register.model else {
             return;
         };
-        if self.register.rows.is_empty() {
+        if k.button(ui, "Scegli un altro screenshot") {
+            self.send(json!({"op":"scan"}));
             return;
         }
         k.body(
