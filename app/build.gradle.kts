@@ -85,7 +85,7 @@ dependencies {
         implementation("com.google.protobuf:protobuf-javalite:3.25.5") {
             because("GHSA-735f-pc8j-v9w8")
         }
-        implementation("com.google.guava:guava:33.7.2-android") {
+        implementation("com.google.guava:guava:33.8.0-android") {
             because("GHSA-xxph-c9ww-hj94")
         }
     }
