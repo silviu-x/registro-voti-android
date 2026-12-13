@@ -3,25 +3,34 @@ use egui::{Pos2, RawInput};
 
 #[test]
 fn grade_badges_have_readable_threshold_colors() {
-    let colors = |value| kit::grade_colors(value).0;
+    let palette = Palette::new(false, "Oceano");
+    let colors = |value| kit::grade_colors(palette, value).1;
     let red = colors(4.99);
     let yellow = colors(5.);
     let green = colors(6.);
-    assert!(red.r() > red.g() && red.g() < red.b());
+    assert!(red.r() > red.g() && red.r() > red.b());
     assert!(yellow.r() > yellow.g() && yellow.g() > yellow.b());
     assert!(green.g() > green.r() && green.g() > green.b());
     assert_ne!(colors(5.99), green);
     for pair in [6., 7., 8., 9., 10.].windows(2) {
         assert!(colors(pair[0]).g() > colors(pair[1]).g());
     }
-    for step in 200..=1000 {
-        let (fill, ink) = kit::grade_colors(f64::from(step) / 100.);
-        let luminance = |color| {
-            let c = egui::Rgba::from(color);
-            0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
-        };
-        let (a, b) = (luminance(fill), luminance(ink));
-        assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
+    for light in [true, false] {
+        for gradient in GRADIENTS {
+            let p = Palette::new(light, gradient);
+            for step in 200..=1000 {
+                let (fill, ink) = kit::grade_colors(p, f64::from(step) / 100.);
+                let luminance = |color| {
+                    let c = egui::Rgba::from(color);
+                    0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
+                };
+                let (a, b) = (luminance(fill), luminance(ink));
+                assert!(
+                    (a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5,
+                    "{step} {gradient} {light}"
+                );
+            }
+        }
     }
 }
 
@@ -77,9 +86,11 @@ fn frame(app: &mut App, width: f32, height: f32, scale: f32) -> Vec<Value> {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, height))),
         ..Default::default()
     };
-    let _ = ctx.run(input, |ctx| {
-        nodes = app.draw(ctx, scale, true, true, 0.).nodes;
-    });
+    for _ in 0..2 {
+        let _ = ctx.run(input.clone(), |ctx| {
+            nodes = app.draw(ctx, scale, true, false, 0.).nodes;
+        });
+    }
     serde_json::from_value(json!(nodes)).unwrap()
 }
 
@@ -313,6 +324,7 @@ fn update_card_keeps_the_release_link_and_can_be_dismissed() {
             let _ = ctx.run(input, |ctx| out = app.draw(ctx, 2., false, false, 0.));
             serde_json::to_value(out.nodes).unwrap()
         };
+        render(&mut app, vec![]);
         let nodes = render(&mut app, vec![]);
         assert!(nodes
             .as_array()
@@ -351,7 +363,11 @@ fn update_card_keeps_the_release_link_and_can_be_dismissed() {
 
 #[test]
 fn page_entrance_fades_without_moving_controls() {
-    let mut app = App::default();
+    let mut app = App {
+        accepted: true,
+        ..App::default()
+    };
+    open(&mut app, "guest");
     let context = Context::default();
     let render = |app: &mut App, time, animate| {
         let input = RawInput {
@@ -371,16 +387,38 @@ fn page_entrance_fades_without_moving_controls() {
         (serde_json::to_value(nodes).unwrap(), card_alpha)
     };
     render(&mut app, 0., true);
-    app.push(Panel::ScanEmpty(true));
+    app.register.tab = 5;
     let entering = render(&mut app, 1., true);
-    let mid = render(&mut app, 1.12, true);
-    let settled = render(&mut app, 1.27, true);
+    let mid = render(&mut app, 1.08, true);
+    let settled = render(&mut app, 1.2, true);
     assert_eq!(entering.0, settled.0);
     assert_eq!(mid.0, settled.0);
-    assert!(entering.1.unwrap() >= 60 && entering.1 < mid.1);
+    assert!(entering.1.unwrap() >= 224 && entering.1 < mid.1);
     assert!(mid.1 < settled.1 && settled.1 == Some(255));
-    app.close();
+    app.register.tab = 0;
     render(&mut app, 2., false);
-    app.push(Panel::ScanEmpty(true));
+    app.register.tab = 5;
     assert_eq!(render(&mut app, 3., false), settled);
+}
+
+#[test]
+fn calendar_popup_keeps_the_settings_page_and_hides_its_controls_from_accessibility() {
+    let mut app = App {
+        accepted: true,
+        ..App::default()
+    };
+    open(&mut app, "guest");
+    app.register.tab = 5;
+    app.open_cutoff_calendar("2027-01-31");
+    let popup = frame(&mut app, 350., 650., 1.);
+    assert!(popup.iter().any(|n| n[2] == "Gennaio 2027"));
+    assert!(!popup
+        .iter()
+        .any(|n| n[2] == "Registro scolastico" || n[2] == "Impostazioni"));
+    assert!(popup.iter().any(|n| n[2] == "Salva data"));
+    app.back();
+    assert_eq!(app.register.tab, 5);
+    assert!(frame(&mut app, 350., 650., 1.)
+        .iter()
+        .any(|n| n[2] == "Registro scolastico"));
 }

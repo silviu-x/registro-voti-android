@@ -1,0 +1,83 @@
+use super::*;
+use egui::{Align2, Color32, Id, Modal, Shape, Stroke, StrokeKind};
+
+const POPUP_SECONDS: f32 = 0.28;
+
+impl App {
+    pub(super) fn draw_popup(
+        &mut self,
+        ctx: &Context,
+        kit: &mut Kit,
+        popup: Panel,
+        top_inset: f32,
+    ) {
+        let now = ctx.input(|i| i.time);
+        if self.popup_panel != Some(popup) {
+            self.popup_panel = Some(popup);
+            self.popup_since = now;
+        }
+        let phase = if kit.animate {
+            ((now - self.popup_since) as f32 / POPUP_SECONDS).clamp(0., 1.)
+        } else {
+            1.
+        };
+        let progress = 1. - (1. - phase).powi(3);
+        if phase < 1. {
+            ctx.request_repaint();
+        }
+        let mut safe = ctx.content_rect().shrink(12.);
+        safe.min.y += top_inset.clamp(0., safe.height());
+        let width = safe.width().clamp(80., 490.);
+        let p = kit.p;
+        let anchor = self
+            .popup_anchor
+            .filter(|r| r.intersects(safe))
+            .map(|r| r.intersect(safe));
+        let id = Id::new(("popup", popup));
+        let modal = Modal::new(id)
+            .area(
+                Modal::default_area(id)
+                    .anchor(
+                        Align2::CENTER_CENTER,
+                        safe.center() - ctx.content_rect().center(),
+                    )
+                    .fade_in(false),
+            )
+            .backdrop_color(Color32::from_black_alpha((125. * progress) as u8))
+            .frame(Frame::NONE);
+        let response = modal.show(ctx, |ui| {
+            ui.set_width(width);
+            let painter = ui.painter().clone();
+            let shell = painter.add(Shape::Noop);
+            let body = Frame::new().inner_margin(14).show(ui, |ui| {
+                ui.set_width((width - 28.).max(40.));
+                let height = (safe.height() - 28.).max(48.);
+                ui.set_max_height(height);
+                if phase < 1. || self.busy {
+                    ui.disable();
+                }
+                let alpha = ((progress - 0.55) / 0.45).clamp(0., 1.);
+                ui.set_opacity(alpha);
+                ScrollArea::vertical()
+                    .max_height(height)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| self.content(ui, kit, Some(popup)));
+            });
+            let end = body.response.rect;
+            let from =
+                anchor.unwrap_or_else(|| Rect::from_center_size(end.center(), end.size() * 0.84));
+            let rect = Rect::from_min_max(
+                from.min.lerp(end.min, progress),
+                from.max.lerp(end.max, progress),
+            );
+            painter.set(shell, Shape::rect_filled(rect, 20, p.card));
+            painter.rect_stroke(rect, 20, Stroke::new(1.0_f32, p.line), StrokeKind::Inside);
+        });
+        if phase < 1. {
+            kit.out = FrameOutput::default();
+        }
+        if self.stack.last() == Some(&popup) && response.should_close() {
+            self.back();
+        }
+    }
+}

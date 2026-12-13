@@ -34,24 +34,18 @@ fn mix(a: Color, b: Color, t: f32) -> Color {
     a.lerp_to_gamma(b, t)
 }
 
-pub(super) fn grade_colors(value: f64) -> (Color, Color) {
-    let (low, high, t) = if value >= 6. {
-        ([172, 233, 178], [16, 86, 51], (value - 6.) / 4.)
-    } else if value >= 5. {
-        ([245, 186, 47], [254, 228, 129], value - 5.)
-    } else {
-        ([155, 34, 57], [249, 156, 159], (value - 2.) / 3.)
+pub(super) fn grade_colors(p: Palette, value: f64) -> (Color, Color) {
+    let (low, high, t) = match (p.dark, value >= 6., value >= 5.) {
+        (true, true, _) => ([174, 237, 180], [86, 188, 112], (value - 6.) / 4.),
+        (false, true, _) => ([39, 119, 62], [14, 68, 38], (value - 6.) / 4.),
+        (true, _, true) => ([244, 191, 62], [249, 226, 137], value - 5.),
+        (false, _, true) => ([108, 72, 0], [130, 89, 11], value - 5.),
+        (true, _, _) => ([244, 142, 152], [255, 188, 186], (value - 2.) / 3.),
+        (false, _, _) => ([141, 27, 49], [172, 52, 68], (value - 2.) / 3.),
     };
     let rgb = |[r, g, b]: [u8; 3]| Color::from_rgb(r, g, b);
-    let fill = mix(rgb(low), rgb(high), t.clamp(0., 1.) as f32);
-    let linear = egui::Rgba::from(fill);
-    let luminance = 0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b();
-    let ink = if luminance > 0.179 {
-        Color::BLACK
-    } else {
-        Color::WHITE
-    };
-    (fill, ink)
+    let ink = mix(rgb(low), rgb(high), t.clamp(0., 1.) as f32);
+    (mix(ink, p.card, 0.86), ink)
 }
 
 impl Palette {
@@ -114,6 +108,7 @@ pub struct Kit {
     pub out: FrameOutput,
     pub resized: bool,
     pub animate: bool,
+    pub click_rect: Option<Rect>,
 }
 
 impl Kit {
@@ -178,13 +173,8 @@ impl Kit {
         self.text(ui, label, 13.0, self.p.muted);
     }
 
-    pub fn grade_chip(&mut self, ui: &mut Ui, label: &str, value: f64, font: f32) {
-        let (fill, ink) = grade_colors(value);
-        Frame::new()
-            .fill(fill)
-            .corner_radius(10)
-            .inner_margin(Margin::symmetric(10, 4))
-            .show(ui, |ui| self.text(ui, label, font, ink));
+    pub fn grade_text(&mut self, ui: &mut Ui, label: &str, value: f64, font: f32) {
+        self.text(ui, label, font, grade_colors(self.p, value).1);
     }
 
     pub fn notice_header(&mut self, ui: &mut Ui, icon: usize, ink: Color, title: &str, body: &str) {
@@ -288,6 +278,9 @@ impl Kit {
             ui.painter()
                 .galley(r.center() - galley.size() * 0.5, galley, ink);
             self.node(ui, r, "button", label);
+        }
+        if response.clicked() {
+            self.click_rect = Some(r);
         }
         response.clicked()
     }
@@ -433,7 +426,7 @@ impl Kit {
         grade: Option<f64>,
     ) -> Response {
         let (fill, ink) = grade
-            .map(grade_colors)
+            .map(|value| grade_colors(self.p, value))
             .unwrap_or((self.p.soft, self.p.muted));
         let width = ui.available_width();
         let painter = ui.painter().clone();
@@ -481,6 +474,9 @@ impl Kit {
             );
             painter.galley(pos2(r.left() + 14., y), heading, self.p.ink);
             self.node(ui, r, "button", &format!("{title} · {value} · {subtitle}"));
+        }
+        if res.clicked() {
+            self.click_rect = Some(r);
         }
         res
     }
