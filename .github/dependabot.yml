@@ -4,7 +4,17 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      gradle-dependencies:
+        applies-to: version-updates
+        patterns:
+          - "*"
   - package-ecosystem: cargo
     directory: /core
     schedule:
       interval: weekly
+    groups:
+      rust-dependencies:
+        applies-to: version-updates
+        patterns:
+          - "*"
