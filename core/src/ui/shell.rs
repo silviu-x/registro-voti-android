@@ -1,5 +1,9 @@
 use super::*;
 
+const TAB_EXIT_SECONDS: f64 = 0.10;
+const PAGE_ENTER_SECONDS: f64 = 0.26;
+const PAGE_MIN_OPACITY: f32 = 0.24;
+
 impl App {
     pub fn draw(
         &mut self,
@@ -44,10 +48,22 @@ impl App {
         let popup = top.filter(|p| p.is_popup());
         let panel = self.stack.iter().rev().copied().find(|p| !p.is_popup());
         let mut next_tab = None;
-        let tab = self.register.tab;
         let main = panel.is_none() && self.accepted && self.register.model.is_some();
         let can_navigate = main && !self.busy;
         let now = ctx.input(|i| i.time);
+        if !can_navigate || popup.is_some() {
+            self.tab_exit = None;
+        } else if let Some((target, start, _)) = self.tab_exit {
+            if !animate || now - start >= TAB_EXIT_SECONDS {
+                if target == self.register.tab {
+                    self.screen_since = now;
+                }
+                self.register.tab = target;
+                self.toast.clear();
+                self.tab_exit = None;
+            }
+        }
+        let tab = self.register.tab;
         let screen = (tab, panel, self.accepted, main);
         if self.screen != Some(screen) {
             self.screen_since = if self.screen.is_some() && animate {
@@ -59,15 +75,19 @@ impl App {
             self.fling = 0.;
             self.release_speed = 0.;
         }
-        let progress = if animate {
-            ((now - self.screen_since) as f32 / 0.18).clamp(0., 1.)
+        let opacity = if let Some((_, start, from)) = self.tab_exit {
+            let t = ((now - start) / TAB_EXIT_SECONDS).clamp(0., 1.) as f32;
+            ctx.request_repaint();
+            egui::lerp(from..=PAGE_MIN_OPACITY, t * t)
+        } else if animate {
+            let t = ((now - self.screen_since) / PAGE_ENTER_SECONDS).clamp(0., 1.) as f32;
+            if t < 1. {
+                ctx.request_repaint();
+            }
+            egui::lerp(PAGE_MIN_OPACITY..=1., t * t * (3. - 2. * t))
         } else {
             1.
         };
-        let eased = progress * progress * (3. - 2. * progress);
-        if progress < 1. {
-            ctx.request_repaint();
-        }
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             let full = ui.max_rect();
             kit::background(ui, full, p);
@@ -147,10 +167,10 @@ impl App {
                     .layout(Layout::top_down(egui::Align::Min)),
                 |ui| {
                     ui.set_clip_rect(viewport);
-                    if self.busy || popup.is_some() {
+                    if self.busy || popup.is_some() || self.tab_exit.is_some() {
                         ui.disable();
                     }
-                    ui.set_opacity(0.88 + 0.12 * eased);
+                    ui.set_opacity(opacity);
                     let mut scroll = ScrollArea::vertical()
                         .id_salt(id)
                         .auto_shrink([false, false]);
@@ -185,9 +205,16 @@ impl App {
             );
         });
         if let Some(next) = next_tab {
-            if next != tab {
-                self.register.tab = next;
-                self.toast.clear();
+            if let Some((target, _, _)) = &mut self.tab_exit {
+                *target = next;
+            } else if next != tab {
+                if animate {
+                    self.tab_exit = Some((next, now, opacity));
+                } else {
+                    self.register.tab = next;
+                    self.toast.clear();
+                }
+                ctx.request_repaint();
             }
         }
         if let Some(popup) = popup {
@@ -209,6 +236,7 @@ impl App {
         self.release_speed = 0.;
         if top != self.stack.last().copied()
             || tab != self.register.tab
+            || next_tab.is_some()
             || !self.commands.is_empty()
         {
             ctx.memory_mut(|m| {
@@ -345,6 +373,7 @@ impl App {
                 kit::symbol(ui, r.center(), 6, kit.p.on_accent);
                 kit.node(ui, r, "button", "+ Nuovo voto");
                 if hit.clicked() {
+                    kit.click_rect = Some(r);
                     self.edit(None);
                 }
             }

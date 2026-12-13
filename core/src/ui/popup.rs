@@ -13,8 +13,10 @@ impl App {
     ) {
         let now = ctx.input(|i| i.time);
         if self.popup_panel != Some(popup) {
+            let returning = self.popup_panel.is_some() && self.stack.len() < self.popup_depth;
             self.popup_panel = Some(popup);
-            self.popup_since = now;
+            self.popup_depth = self.stack.len();
+            self.popup_since = if returning { now - 1. } else { now };
         }
         let phase = if kit.animate {
             ((now - self.popup_since) as f32 / POPUP_SECONDS).clamp(0., 1.)
@@ -34,6 +36,12 @@ impl App {
             .filter(|r| r.intersects(safe))
             .map(|r| r.intersect(safe));
         let id = Id::new(("popup", popup));
+        let editor_id = self
+            .register
+            .editor
+            .as_ref()
+            .filter(|_| popup == Panel::Edit)
+            .map(|editor| editor.id.clone());
         let modal = Modal::new(id)
             .area(
                 Modal::default_area(id)
@@ -59,6 +67,7 @@ impl App {
                 let alpha = ((progress - 0.55) / 0.45).clamp(0., 1.);
                 ui.set_opacity(alpha);
                 ScrollArea::vertical()
+                    .id_salt(editor_id.as_deref())
                     .max_height(height)
                     .auto_shrink([false, true])
                     .show(ui, |ui| self.content(ui, kit, Some(popup)));

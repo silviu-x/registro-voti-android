@@ -29,22 +29,42 @@ impl App {
             return;
         };
         let creating = editor.old.is_none();
-        k.title(
-            ui,
-            if creating {
-                "Nuovo voto"
-            } else {
-                "Modifica voto"
-            },
-        );
+        let close = ui
+            .horizontal(|ui| {
+                let width = ui.available_width() - 56.;
+                ui.allocate_ui(vec2(width, 48.), |ui| {
+                    ui.set_width(width);
+                    k.title(
+                        ui,
+                        if creating {
+                            "Nuovo voto"
+                        } else {
+                            "Modifica voto"
+                        },
+                    );
+                });
+                let (rect, hit) = ui.allocate_exact_size(vec2(48., 48.), Sense::click());
+                k.press_fill(ui, rect, 14, &hit, k.p.soft, k.p.accent);
+                let d = vec2(5., 5.);
+                let c = rect.center();
+                let stroke = egui::Stroke::new(1.7_f32, k.p.accent);
+                ui.painter().line_segment([c - d, c + d], stroke);
+                let d = vec2(-d.x, d.y);
+                ui.painter().line_segment([c - d, c + d], stroke);
+                k.node(ui, rect, "button", "Annulla");
+                hit.clicked()
+            })
+            .inner;
+        if close {
+            self.back();
+            return;
+        }
         if creating && k.button(ui, "Importa da screenshot") {
             self.push(Panel::Screenshot);
             return;
         }
-        let mut pick = false;
-        let mut save = false;
-        k.p.card().show(ui, |ui| {
-            pick = k.button(ui, "Scegli materia");
+        let pick = k.button(ui, "Scegli materia");
+        if !pick {
             k.field(
                 ui,
                 "subject",
@@ -52,13 +72,31 @@ impl App {
                 &mut editor.row.subject,
                 "text",
             );
-            k.field(
-                ui,
-                "score",
-                "Voto, es. 7+ o 6/7",
-                &mut editor.row.raw,
-                "grade",
-            );
+            let columns = ui.available_width() >= 310. && k.scale <= 1.15;
+            let mut score_and_date = |score: &mut Ui, date: Option<&mut Ui>| {
+                k.field(
+                    score,
+                    "score",
+                    "Voto, es. 7+ o 6/7",
+                    &mut editor.row.raw,
+                    "grade",
+                );
+                k.field(
+                    date.unwrap_or(score),
+                    "date",
+                    "Data AAAA-MM-GG",
+                    &mut editor.row.day,
+                    "date",
+                );
+            };
+            if columns {
+                ui.columns(2, |cols| {
+                    let (left, right) = cols.split_at_mut(1);
+                    score_and_date(&mut left[0], Some(&mut right[0]));
+                });
+            } else {
+                score_and_date(ui, None);
+            }
             if let Some(i) = k.segments(ui, &["−", "+", "½"], usize::MAX) {
                 let suffix = ["−", "+", "½"][i];
                 let base: String = editor
@@ -72,7 +110,7 @@ impl App {
                     editor.row.raw = if editor.row.raw == new { base } else { new };
                 }
             }
-            k.field(ui, "date", "Data AAAA-MM-GG", &mut editor.row.day, "date");
+            ui.separator();
             k.sub(ui, "Tipo di prova");
             for pair in TYPES.chunks(2) {
                 let selected = pair
@@ -86,13 +124,15 @@ impl App {
             ui.push_id(&editor.id, |ui| {
                 k.field(ui, "note", "Nota", &mut editor.note, "note");
             });
-            let another = creating && k.button(ui, "Salva e aggiungi un altro");
-            save = k.primary(ui, "Salva voto") || another;
-            if save {
-                editor.another = another;
-            }
-        });
-        if save {
+        }
+        if pick {
+            self.push(Panel::Pick(Pick::Subject));
+            return;
+        }
+        let save = k.primary(ui, "Salva voto");
+        let another = creating && k.button(ui, "Salva e aggiungi un altro");
+        if save || another {
+            editor.another = another;
             let change = Change::Save {
                 old: editor.old.clone(),
                 draft: editor.row.clone(),
@@ -101,10 +141,6 @@ impl App {
                 ts: editor.ts,
             };
             self.save(change);
-        } else if pick {
-            self.push(Panel::Pick(Pick::Subject));
-        } else if k.button(ui, "Annulla") {
-            self.back();
         }
     }
 

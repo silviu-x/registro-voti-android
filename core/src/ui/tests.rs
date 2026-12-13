@@ -128,9 +128,10 @@ fn keyboard_corrections_keep_multiline_notes_and_ignore_stale_fields() {
             events,
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| frame = app.draw(ctx, 1., false, true, 0.));
+        let _ = ctx.run(input, |ctx| frame = app.draw(ctx, 1., false, false, 0.));
         frame
     };
+    render(&mut app, vec![]);
     let fields = serde_json::to_value(render(&mut app, vec![]).nodes).unwrap();
     let bounds = &fields
         .as_array()
@@ -369,9 +370,10 @@ fn page_entrance_fades_without_moving_controls() {
     };
     open(&mut app, "guest");
     let context = Context::default();
-    let render = |app: &mut App, time, animate| {
+    let render = |app: &mut App, time, animate, events| {
         let input = RawInput {
             time: Some(time),
+            events,
             ..Default::default()
         };
         let mut nodes = Vec::new();
@@ -386,19 +388,67 @@ fn page_entrance_fades_without_moving_controls() {
         });
         (serde_json::to_value(nodes).unwrap(), card_alpha)
     };
-    render(&mut app, 0., true);
-    app.register.tab = 5;
-    let entering = render(&mut app, 1., true);
-    let mid = render(&mut app, 1.08, true);
-    let settled = render(&mut app, 1.2, true);
+    let home = render(&mut app, 0., true, vec![]);
+    let settings = home
+        .0
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n[2] == "Impostazioni")
+        .unwrap();
+    let middle = |first: usize, last: usize| {
+        ((settings[0][first].as_f64().unwrap() + settings[0][last].as_f64().unwrap()) * 0.5) as f32
+    };
+    let pos = pos2(middle(0, 2), middle(1, 3));
+    let tap = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    render(
+        &mut app,
+        0.97,
+        true,
+        vec![egui::Event::PointerMoved(pos), tap(true)],
+    );
+    render(&mut app, 1., true, vec![tap(false)]);
+    let outgoing = render(&mut app, 1.08, true, vec![]);
+    assert_eq!(outgoing.0, home.0);
+    assert!(outgoing.1 < home.1);
+    let entering = render(&mut app, 1.11, true, vec![]);
+    let mid = render(&mut app, 1.29, true, vec![]);
+    let settled = render(&mut app, 1.38, true, vec![]);
     assert_eq!(entering.0, settled.0);
     assert_eq!(mid.0, settled.0);
-    assert!(entering.1.unwrap() >= 224 && entering.1 < mid.1);
+    assert!(entering.1.unwrap() < 80 && entering.1 < mid.1);
     assert!(mid.1 < settled.1 && settled.1 == Some(255));
     app.register.tab = 0;
-    render(&mut app, 2., false);
+    render(&mut app, 2., false, vec![]);
     app.register.tab = 5;
-    assert_eq!(render(&mut app, 3., false), settled);
+    assert_eq!(render(&mut app, 3., false, vec![]), settled);
+}
+
+#[test]
+fn new_grade_popup_preserves_the_page_and_confirms_before_discarding() {
+    let mut app = App {
+        accepted: true,
+        ..App::default()
+    };
+    open(&mut app, "guest");
+    app.register.tab = 2;
+    app.edit(None);
+    let nodes = frame(&mut app, 380., 900., 1.);
+    assert!(nodes.iter().any(|n| n[2] == "Nuovo voto"));
+    assert!(nodes.iter().any(|n| n[2] == "Importa da screenshot"));
+    assert!(nodes.iter().any(|n| n[2] == "Salva voto"));
+    assert!(!nodes.iter().any(|n| n[2] == "+ Nuovo voto"));
+    app.register.editor.as_mut().unwrap().row.raw = "7+".into();
+    app.back();
+    assert_eq!(app.stack.last(), Some(&Panel::Discard));
+    app.back();
+    assert_eq!(app.register.editor.as_ref().unwrap().row.raw, "7+");
+    assert_eq!(app.register.tab, 2);
 }
 
 #[test]
