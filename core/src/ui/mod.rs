@@ -66,10 +66,7 @@ enum Panel {
 
 impl Panel {
     fn is_popup(self) -> bool {
-        !matches!(
-            self,
-            Self::Privacy | Self::Details | Self::Edit | Self::Screenshot
-        )
+        !matches!(self, Self::Privacy | Self::Details | Self::Screenshot)
     }
 }
 
@@ -208,7 +205,9 @@ pub struct App {
     toast_until: f64,
     screen: Option<(usize, Option<Panel>, bool, bool)>,
     screen_since: f64,
+    tab_exit: Option<(usize, f64, f32)>,
     popup_panel: Option<Panel>,
+    popup_depth: usize,
     popup_anchor: Option<Rect>,
     popup_since: f64,
     calendar: Option<(time::Date, time::Date)>,
@@ -266,6 +265,7 @@ impl App {
         if self.busy || !self.accepted {
             return;
         }
+        self.tab_exit = None;
         match self.stack.last().copied() {
             Some(Panel::Edit) if self.register.editor.as_ref().is_some_and(Editor::dirty) => {
                 self.push(Panel::Discard)
