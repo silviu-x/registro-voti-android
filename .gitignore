@@ -2,6 +2,7 @@
 .kotlin/
 .idea/
 **/build/
+core/target/
 local.properties
 app/google-services.json
 *.jks

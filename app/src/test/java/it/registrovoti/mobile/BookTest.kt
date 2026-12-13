@@ -1,37 +1,35 @@
 package it.registrovoti.mobile
 
 import java.io.ByteArrayInputStream
-import java.time.LocalDate
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class BookTest {
     @Test fun repeatedSaveReusesItsIdButSeparateEqualGradesAreAllowed() {
-        val date=LocalDate.parse("2026-10-12")
-        val save=changeGrade(null,"Matematica",8.0 to "8",date,"Scritto","nota","attempt-1",1)
-        val written=save(emptyBook())
-        assertSame(written,save(written))
-        val sameGrade=changeGrade(null,"Matematica",8.0 to "8",date,"Scritto","nota","attempt-2",1)
-        val both=sameGrade(written)
+        fun save(id:String) = JSONObject(mapOf("kind" to "save", "id" to id, "ts" to 1, "note" to "Città 📖",
+            "draft" to mapOf("subject" to "Matematica", "raw" to "8", "day" to "2026-10-12", "type" to "Scritto")))
+        val written=applyChange(emptyBook(),save("attempt-1"))
+        assertSame(written,applyChange(written,save("attempt-1")))
+        val both=applyChange(written,save("attempt-2"))
+        assertEquals("Città 📖", grades(both).first()["note"])
         assertEquals(2,grades(both).size)
         val backedUp=readBackup(JSONObject(both).toString(),checkFields=true)
         assertEquals(grades(both).map { it["id"] },grades(backedUp).map { it["id"] })
         assertEquals(both["settings"],backedUp["settings"])
     }
 
-    @Test fun aDraftKeepsTheOriginalAndOccupiesOnlyItsAccountSlot() {
-        val drafts=Drafts()
-        val previous=mapOf("id" to "a","label" to "8","note" to "originale")
-        val draft=GradeDraft(previous,"Matematica")
-        drafts.grades["one"]=draft
-        draft.note="nuova nota"
-        assertTrue(draft.dirty)
-        assertSame(previous,draft.previous)
-        assertNull(drafts.grades[null])
-        assertNull(drafts.grades["two"])
-        drafts.grades.remove("one")
-        assertFalse(drafts.grades.containsKey("one"))
+    @Test fun mixedScreenshotAndWrongBufferLengthCrossTheRealNativeBoundary() {
+        val image=mapOf("width" to 100,"height" to 100,"names" to listOf("Storia"),
+            "words" to emptyList<String>(), "lines" to listOf(
+                listOf("Storia 7+ Orale 30/11/26",0,10,90,25), listOf("8",0,30,18,42)))
+        val rows=Rust.call("scan","image" to image,pixels=IntArray(2600)).getJSONArray("rows")
+        assertEquals(2, rows.length())
+        assertEquals("2026-11-30",rows.getJSONObject(0).getString("day"))
+        assertEquals("",rows.getJSONObject(1).getString("day"))
+        assertThrows(IllegalArgumentException::class.java) {
+            Rust.call("scan","image" to image,pixels=IntArray(23))
+        }
     }
 
     @Test fun boundedReadRejectsExcessEvenWithoutProviderMetadata() {
@@ -45,7 +43,7 @@ class BookTest {
         val first = mapOf("id" to "a", "subject" to "Matematica", "value" to 8.0, "date" to "2026-10-12")
         val second = first + ("id" to "b")
         val book = emptyBook() + ("grades" to listOf(first, second))
-        val delete = removeGrade(first)
+        fun delete(book: Data) = applyChange(book, JSONObject(mapOf("kind" to "delete", "row" to first)))
         val updated = delete(book)
         assertEquals(listOf(second), grades(updated))
         assertSame(updated, delete(updated))
