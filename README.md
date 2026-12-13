@@ -36,7 +36,9 @@ Kotlin gestisce il ciclo di vita, la tastiera Android, l’accessibilità, le fi
 
    Su macOS o Linux usa `bash gradlew :app:assembleDebug`.
 
-Gradle compila automaticamente le quattro librerie native con le dipendenze di `core/Cargo.lock`. L’APK di prova è in `app/build/outputs/apk/debug/app-debug.apk`. Per una build solo arm64 aggiungi `-PcompactArm64=true`.
+Gradle compila automaticamente le quattro librerie native con le dipendenze di `core/Cargo.lock`. L’APK di prova è in `app/build/outputs/apk/debug/app-debug.apk`.
+
+Per un APK release più piccolo sui dispositivi ARM64, esegui `./gradlew.bat :app:assembleRelease -PcompactArm64=true`. Esegui lo stesso comando senza la proprietà per includere anche ARM a 32 bit, x86 e x86_64. Le build release comprimono le librerie native nell’APK. Android le estrae durante l’installazione. Il modello OCR è incluso in entrambi i pacchetti e funziona offline.
 
 ## Verifiche
 

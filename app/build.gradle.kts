@@ -5,6 +5,11 @@ plugins {
 }
 val compactArm64 = providers.gradleProperty("compactArm64").orNull == "true"
 
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    // APK downloads include the offline OCR binaries, which compress well.
+    variant.packaging.jniLibs.useLegacyPackaging.set(true)
+}
+
 android {
     namespace = "it.registrovoti.mobile"
     compileSdk = 35
