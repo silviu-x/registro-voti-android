@@ -51,7 +51,7 @@ fn preferred(name: &str) -> &str {
     }
 }
 
-fn key(name: &str) -> String {
+pub fn key(name: &str) -> String {
     let folded = fold(preferred(name));
     if folded.is_empty() {
         name.trim().to_lowercase()
