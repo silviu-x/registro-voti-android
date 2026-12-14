@@ -28,7 +28,7 @@ pub struct Totals {
 }
 
 impl Totals {
-    fn new(mode: Mode) -> Self {
+    pub fn new(mode: Mode) -> Self {
         Self {
             mode,
             subjects: BTreeMap::new(),
@@ -36,7 +36,7 @@ impl Totals {
         }
     }
 
-    fn add(&mut self, subject: &str, value: f64) {
+    pub fn add(&mut self, subject: &str, value: f64) {
         self.subjects
             .entry(subject.to_owned())
             .or_default()
@@ -44,7 +44,7 @@ impl Totals {
         self.all.add(value);
     }
 
-    fn mean(&self) -> Option<f64> {
+    pub fn mean(&self) -> Option<f64> {
         if self.mode == Mode::All {
             return self.all.mean();
         }
