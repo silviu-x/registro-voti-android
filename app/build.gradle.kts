@@ -82,25 +82,25 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     constraints {
-        implementation("com.google.protobuf:protobuf-javalite:3.25.5") {
+        implementation("com.google.protobuf:protobuf-javalite:4.37.0") {
             because("GHSA-735f-pc8j-v9w8")
         }
-        implementation("com.google.guava:guava:33.7.2-android") {
+        implementation("com.google.guava:guava:33.8.0-android") {
             because("GHSA-xxph-c9ww-hj94")
         }
     }
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20250107")
+    testImplementation("org.json:json:20260814")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.3")
-    implementation("androidx.customview:customview:1.0.0")
-    implementation(platform("com.google.firebase:firebase-bom:33.10.0"))
+    implementation("androidx.customview:customview:1.2.0")
+    implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
     implementation("androidx.credentials:credentials:1.5.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
