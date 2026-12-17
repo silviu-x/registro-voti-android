@@ -277,15 +277,18 @@ impl App {
     }
 
     pub(super) fn pick(&mut self, ui: &mut Ui, k: &mut Kit, pick: Pick) {
-        if matches!(pick, Pick::Gradient | Pick::Size) {
-            self.pick_appearance(ui, k, pick == Pick::Gradient);
+        if matches!(
+            pick,
+            Pick::Gradient | Pick::Size | Pick::Design | Pick::Volume
+        ) {
+            self.pick_appearance(ui, k, pick);
             return;
         }
         let Some(model) = self.register.model.clone() else {
             return;
         };
         let (title, mut options) = match pick {
-            Pick::Gradient | Pick::Size => unreachable!(),
+            Pick::Gradient | Pick::Size | Pick::Design | Pick::Volume => unreachable!(),
             Pick::Type | Pick::Ocr(_) => ("Tipo di prova", TYPES.to_vec()),
             Pick::Unused => (
                 "Rimuovi materia senza voti",
@@ -329,54 +332,80 @@ impl App {
                         row.kind = option.into();
                     }
                 }
-                Pick::Gradient | Pick::Size => unreachable!(),
+                Pick::Gradient | Pick::Size | Pick::Design | Pick::Volume => unreachable!(),
             }
             return;
         }
     }
 
-    fn pick_appearance(&mut self, ui: &mut Ui, k: &mut Kit, gradient: bool) {
-        let (key, title, caption, icon, options): (_, _, _, _, &[&str]) = if gradient {
-            (
-                "Gradiente",
-                "Gradiente",
-                "Scegli i colori del registro.",
+    fn pick_appearance(&mut self, ui: &mut Ui, k: &mut Kit, pick: Pick) {
+        let (key, title, caption, icon): (_, _, _, _) = match pick {
+            Pick::Gradient => ("Gradiente", "Gradiente", "Scegli i colori del registro.", 9),
+            Pick::Design => (
+                "Grafica",
+                "Grafica",
+                "Scegli l'aspetto del registro. Tema, testo e suoni restano a parte.",
                 9,
-                &GRADIENTS,
-            )
-        } else {
-            (
+            ),
+            Pick::Volume => (
+                "Volume",
+                "Volume dei suoni",
+                "Quanto forti suonano i pulsanti.",
+                10,
+            ),
+            _ => (
                 "Testo",
                 "Dimensione del testo",
                 "Scegli la dimensione più comoda da leggere.",
                 10,
-                &["Standard", "Grande", "Molto grande"],
-            )
+            ),
+        };
+        let options: Vec<(String, String, String)> = match pick {
+            Pick::Gradient => GRADIENTS
+                .iter()
+                .map(|g| (g.to_string(), g.to_string(), String::new()))
+                .collect(),
+            Pick::Design => DESIGN_IDS
+                .iter()
+                .zip(DESIGN_INFO)
+                .map(|(id, (name, note))| (id.to_string(), name.to_string(), note.to_string()))
+                .collect(),
+            Pick::Volume => ["Basso", "Medio", "Alto"]
+                .iter()
+                .map(|g| (g.to_string(), g.to_string(), String::new()))
+                .collect(),
+            _ => ["Standard", "Grande", "Molto grande"]
+                .iter()
+                .map(|g| (g.to_string(), g.to_string(), String::new()))
+                .collect(),
+        };
+        let current = match pick {
+            Pick::Gradient => self.gradient.clone(),
+            Pick::Design => self.design.clone(),
+            Pick::Volume => self.volume.clone(),
+            _ => self.size.clone(),
         };
         let p = k.p;
-
         k.notice_header(ui, icon, p.accent, title, caption);
-        for (i, &option) in options.iter().enumerate() {
-            let selected = option
-                == if gradient {
-                    self.gradient.as_str()
-                } else {
-                    self.size.as_str()
-                };
-            let swatch = gradient.then(|| Palette::new(self.light, option));
-            if k.appearance_choice(
-                ui,
-                option,
-                selected,
-                swatch,
-                if gradient { 15. } else { [15., 17., 19.][i] },
-            ) {
-                if gradient {
-                    self.gradient = option.into();
-                } else {
-                    self.size = option.into();
+        for (i, (value, label, note)) in options.iter().enumerate() {
+            let swatch = match pick {
+                Pick::Gradient => Some(Palette::new(self.light, value)),
+                Pick::Design => Some(Palette::design(value, self.light, &self.gradient)),
+                _ => None,
+            };
+            let text = if pick == Pick::Size {
+                [15., 17., 19.][i]
+            } else {
+                15.
+            };
+            if k.appearance_choice(ui, label, note, *value == current, swatch, text) {
+                match pick {
+                    Pick::Gradient => self.gradient = value.to_string(),
+                    Pick::Design => self.design = value.to_string(),
+                    Pick::Volume => self.volume = value.to_string(),
+                    _ => self.size = value.to_string(),
                 }
-                self.appearance(key, option);
+                self.appearance(key, value);
                 self.close();
                 return;
             }

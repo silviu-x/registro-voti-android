@@ -51,12 +51,27 @@ class MainActivity : ComponentActivity() {
             insets
         }
         setContentView(root)
-        applyTheme(getSharedPreferences("appearance",0).getString("Tema","Scuro") == "Chiaro")
+        applyTheme()
         onBackPressedDispatcher.addCallback(this) { services.event("back") }
     }
 
-    private fun applyTheme(light:Boolean) {
-        window.decorView.setBackgroundColor(if(light) 0xfff4f7fc.toInt() else 0xff0b111d.toInt())
+    private val sounds by lazy { Sounds(this) }
+
+    /** Window background of each graphic as [light, dark], so the system bars match the app. */
+    private val backgrounds = mapOf("" to (0xf4f7fc to 0x0b111d), "01" to (0xfbfcff to 0x101a33),
+        "02" to (0xf6f7f4 to 0x1d2b28), "03" to (0xc8cfc7 to 0x0b1411), "04" to (0xf4f4f2 to 0x0c0c0c),
+        "05" to (0xefeaff to 0x150f29), "06" to (0xece7d8 to 0x120d05), "07" to (0xcfeefc to 0x0b1d4d),
+        "08" to (0xfaf8f4 to 0x13112a), "09" to (0xf5f3ee to 0x15131a), "10" to (0xf3f8ff to 0x0c4378),
+        "11" to (0x00a0a0 to 0x003c3c))
+
+    private fun applyTheme() {
+        val prefs = getSharedPreferences("appearance",0)
+        applyTheme(prefs.getString("Tema","Scuro") == "Chiaro", prefs.getString("Grafica","").orEmpty())
+    }
+
+    private fun applyTheme(light:Boolean, design:String) {
+        val (lightBg, darkBg) = backgrounds[design] ?: backgrounds.getValue("")
+        window.decorView.setBackgroundColor((if(light) lightBg else darkBg) or 0xff000000.toInt())
         WindowCompat.getInsetsController(window,window.decorView).apply {
             isAppearanceLightStatusBars=light
             isAppearanceLightNavigationBars=light
@@ -70,6 +85,10 @@ class MainActivity : ComponentActivity() {
         try {
             when {
                 op=="exit" -> finish()
+                op=="sound" -> {
+                    val prefs=getSharedPreferences("appearance",0)
+                    sounds.play(prefs.getString("Grafica","").orEmpty(),action.getString("kind"),prefs.getString("Volume","Medio").orEmpty())
+                }
                 op=="link" -> {
                     val url=when(action.getString("link")) {
                         "firebase" -> "https://firebase.google.com/support/privacy"
@@ -85,8 +104,8 @@ class MainActivity : ComponentActivity() {
                 op=="open" -> { services.picking(); open.launch(arrayOf("application/json","text/plain","application/octet-stream")) }
                 op=="export" -> { services.picking(); export.launch("registro-voti-${LocalDate.now()}.json") }
                 else -> {
-                    if (op=="appearance" && action.optString("key")=="Tema") applyTheme(action.getString("value")=="Chiaro")
                     services.handle(action)
+                    if (op=="appearance" && action.optString("key") in setOf("Tema","Grafica")) applyTheme()
                 }
             }
         } catch (e:Exception) {
@@ -126,6 +145,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         services.wake=null
+        if (isFinishing) sounds.release()
         super.onDestroy()
     }
 }

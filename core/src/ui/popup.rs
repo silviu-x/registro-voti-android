@@ -110,8 +110,13 @@ impl App {
                 from.min.lerp(end.min, progress),
                 from.max.lerp(end.max, progress),
             );
-            painter.set(shell, Shape::rect_filled(rect, 20, p.card));
-            painter.rect_stroke(rect, 20, Stroke::new(1.0_f32, p.line), StrokeKind::Inside);
+            painter.set(shell, Shape::rect_filled(rect, p.r_card, p.card));
+            painter.rect_stroke(
+                rect,
+                p.r_card,
+                Stroke::new(p.stroke, p.line),
+                StrokeKind::Inside,
+            );
         });
         if interactive && self.stack.last() == Some(&popup) && response.should_close() {
             self.back();

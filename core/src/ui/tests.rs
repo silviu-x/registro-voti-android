@@ -530,3 +530,49 @@ fn calendar_popup_keeps_the_settings_page_and_hides_its_controls_from_accessibil
         .iter()
         .any(|n| n[2] == "Registro scolastico"));
 }
+
+#[test]
+fn every_graphic_keeps_text_readable_in_both_themes() {
+    fn luminance(c: egui::Color32) -> f32 {
+        let channel = |x: u8| {
+            let x = f32::from(x) / 255.;
+            if x <= 0.04045 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+    }
+    assert_eq!(DESIGN_IDS.len(), DESIGN_INFO.len());
+    for id in DESIGN_IDS {
+        for light in [true, false] {
+            let p = Palette::design(id, light, "Oceano");
+            let check = |what: &str, fg, bg| {
+                let (a, b) = (luminance(fg), luminance(bg));
+                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(ratio >= 4.5, "design {id:?} light={light} {what} = {ratio}");
+            };
+            check("ink on card", p.ink, p.card);
+            check("ink on bg", p.ink, p.bg);
+            check("ink on soft", p.ink, p.soft);
+            check("muted on card", p.muted, p.card);
+            check("accent on card", p.accent, p.card);
+            check("on_accent on accent", p.on_accent, p.accent);
+            check("danger on card", p.danger, p.card);
+            check("good on card", p.good, p.card);
+        }
+    }
+}
+
+#[test]
+fn the_chosen_graphic_is_marked_and_saved() {
+    let mut app = App::default();
+    app.event(json!({"event":"boot","accepted":true,"design":"06","theme":"Scuro","gradient":"Oceano","size":"Standard","sound":"on","volume":"Medio"}));
+    open(&mut app, "guest");
+    app.push(Panel::Pick(Pick::Design));
+    let nodes = frame(&mut app, 390., 900., 1.);
+    let selected: Vec<_> = nodes.iter().filter(|n| n[1] == "selected").collect();
+    assert_eq!(selected.len(), 1);
+    assert!(selected[0][2].as_str().unwrap().starts_with("Terminale"));
+}

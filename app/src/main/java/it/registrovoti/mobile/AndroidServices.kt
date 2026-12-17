@@ -44,12 +44,17 @@ internal class AndroidServices(private val app: Application) : AndroidViewModel(
 
     init {
         val accepted = prefs.getBoolean("privacy-v3", false)
+        // New installs already start with the new graphics, only existing users get the news popup once.
+        if (!accepted && !appearance.contains("DesignNews")) appearance.edit().putString("DesignNews", "seen").apply()
         @Suppress("DEPRECATION")
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
         event("boot", "accepted" to accepted, "version" to version,
             "controller" to app.getString(R.string.privacy_controller), "today" to LocalDate.now().toString(),
             "theme" to appearance.getString("Tema","Scuro"), "gradient" to appearance.getString("Gradiente","Oceano"),
-            "size" to appearance.getString("Testo","Standard"))
+            "size" to appearance.getString("Testo","Standard"),
+            "design" to appearance.getString("Grafica",""), "sound" to appearance.getString("Suoni","off"),
+            "volume" to appearance.getString("Volume","Medio"),
+            "designnews" to if (appearance.getString("DesignNews","") == "seen") "seen" else "new")
         if (accepted) start()
     }
 
