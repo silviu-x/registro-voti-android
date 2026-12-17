@@ -200,6 +200,7 @@ pub struct Palette {
     pub r_ctl: u8,
     pub stroke: f32,
     pub hard: i8,
+    pub n: u8,
 }
 
 fn mix(a: Color, b: Color, t: f32) -> Color {
@@ -250,6 +251,7 @@ impl Palette {
                 r_ctl: 14,
                 stroke: 1.0,
                 hard: 0,
+                n: 0,
             }
         } else {
             Self {
@@ -269,6 +271,7 @@ impl Palette {
                 r_ctl: 14,
                 stroke: 1.0,
                 hard: 0,
+                n: 0,
             }
         }
     }
@@ -317,6 +320,7 @@ impl Palette {
             r_ctl: r_ctl as u8,
             stroke: stroke as f32 / 10.,
             hard: hard as i8,
+            n: n as u8,
         }
     }
 }
@@ -329,6 +333,7 @@ pub struct Kit {
     pub animate: bool,
     pub click_rect: Option<Rect>,
     pub sound: Option<&'static str>,
+    pub display_ok: bool,
 }
 
 impl Kit {
@@ -358,6 +363,20 @@ impl Kit {
         let inset = if self.animate { 1.4 * press } else { 0. };
         ui.painter()
             .rect_filled(rect.shrink(inset), radius, mix(fill, ink, 0.12 * press));
+        if self.p.n == 11 {
+            let (hi, sh) = if self.p.dark {
+                (Color::from_rgb(0x6a, 0x6a, 0x6a), Color::BLACK)
+            } else {
+                (Color::WHITE, Color::from_rgb(0x40, 0x40, 0x40))
+            };
+            let (hi, sh) = if press > 0.5 { (sh, hi) } else { (hi, sh) };
+            let r = rect.shrink(1.);
+            let paint = ui.painter();
+            paint.line_segment([r.left_bottom(), r.left_top()], Stroke::new(2_f32, hi));
+            paint.line_segment([r.left_top(), r.right_top()], Stroke::new(2_f32, hi));
+            paint.line_segment([r.right_top(), r.right_bottom()], Stroke::new(2_f32, sh));
+            paint.line_segment([r.right_bottom(), r.left_bottom()], Stroke::new(2_f32, sh));
+        }
     }
 
     pub fn node(&mut self, ui: &Ui, rect: Rect, role: &'static str, label: &str) {
@@ -380,11 +399,29 @@ impl Kit {
         self.node(ui, response.rect, "text", s);
     }
 
+    fn display_text(&mut self, ui: &mut Ui, label: impl AsRef<str>, size: f32) {
+        let s = label.as_ref();
+        let family = if self.display_ok {
+            super::fonts::display()
+        } else {
+            egui::FontFamily::Proportional
+        };
+        let response = ui.add(
+            Label::new(
+                RichText::new(s)
+                    .font(FontId::new(size * self.scale, family))
+                    .color(self.p.ink),
+            )
+            .wrap()
+            .selectable(false),
+        );
+        self.node(ui, response.rect, "text", s);
+    }
     pub fn title(&mut self, ui: &mut Ui, label: impl AsRef<str>) {
-        self.text(ui, label, 24.0, self.p.ink);
+        self.display_text(ui, label, 24.0);
     }
     pub fn heading(&mut self, ui: &mut Ui, label: impl AsRef<str>) {
-        self.text(ui, label, 18.0, self.p.ink);
+        self.display_text(ui, label, 18.0);
     }
     pub fn body(&mut self, ui: &mut Ui, label: impl AsRef<str>) {
         self.text(ui, label, 15.0, self.p.ink);
@@ -838,6 +875,153 @@ pub fn background(ui: &Ui, rect: Rect, p: Palette) {
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     ui.painter().add(Shape::mesh(mesh));
+    texture(ui, rect, p);
+}
+
+/// Paper, chalk, screen and print textures drawn over the gradient, one per graphic.
+fn texture(ui: &Ui, rect: Rect, p: Palette) {
+    let paint = ui.painter();
+    let (w, h) = (rect.width(), rect.height());
+    let at = |fx: f32, fy: f32| pos2(rect.left() + w * fx, rect.top() + h * fy);
+    let line = |a: Pos2, b: Pos2, width: f32, color: Color| {
+        paint.line_segment([a, b], Stroke::new(width, color));
+    };
+    let grid = |step: f32, width: f32, color: Color| {
+        let mut x = rect.left();
+        while x <= rect.right() {
+            line(pos2(x, rect.top()), pos2(x, rect.bottom()), width, color);
+            x += step;
+        }
+        let mut y = rect.top();
+        while y <= rect.bottom() {
+            line(pos2(rect.left(), y), pos2(rect.right(), y), width, color);
+            y += step;
+        }
+    };
+    match p.n {
+        1 => {
+            grid(22., 0.7, p.line.gamma_multiply(0.45));
+            let x = rect.left() + 38.;
+            line(
+                pos2(x, rect.top()),
+                pos2(x, rect.bottom()),
+                1.2,
+                p.danger.gamma_multiply(0.5),
+            );
+        }
+        2 => {
+            let haze = if p.dark { Color::WHITE } else { p.ink }.gamma_multiply(0.035);
+            paint.circle_filled(at(0.2, 0.15), w * 0.55, haze);
+            paint.circle_filled(at(0.95, 0.7), w * 0.5, haze);
+        }
+        3 => {
+            for center in [at(0.88, 0.08), at(0.08, 0.92)] {
+                let mut r = 18.;
+                while r < w * 0.9 {
+                    paint.circle_stroke(
+                        center,
+                        r,
+                        Stroke::new(0.8_f32, p.line.gamma_multiply(0.2)),
+                    );
+                    r += 20.;
+                }
+            }
+        }
+        4 => {
+            paint.rect_filled(Rect::from_min_size(rect.min, vec2(5., h)), 0, p.accent);
+        }
+        5 => {
+            let mut y = rect.top() + 10.;
+            while y < rect.bottom() {
+                let mut x = rect.left() + 10.;
+                while x < rect.right() {
+                    paint.circle_filled(pos2(x, y), 1.3, p.ink.gamma_multiply(0.2));
+                    x += 20.;
+                }
+                y += 20.;
+            }
+        }
+        6 => {
+            let (a, b) = if p.dark { (0.22, 0.3) } else { (0.05, 0.1) };
+            let dark = Color::BLACK;
+            let mut y = rect.top();
+            while y < rect.bottom() {
+                line(
+                    pos2(rect.left(), y),
+                    pos2(rect.right(), y),
+                    1.,
+                    dark.gamma_multiply(a),
+                );
+                y += 3.;
+            }
+            let edge = 46.;
+            let clear = Color::TRANSPARENT;
+            for (o, i) in [
+                ([rect.left_top(), rect.right_top()], vec2(0., edge)),
+                ([rect.left_bottom(), rect.right_bottom()], vec2(0., -edge)),
+                ([rect.left_top(), rect.left_bottom()], vec2(edge, 0.)),
+                ([rect.right_top(), rect.right_bottom()], vec2(-edge, 0.)),
+            ] {
+                let mut mesh = Mesh::default();
+                for (point, color) in [
+                    (o[0], dark.gamma_multiply(b)),
+                    (o[1], dark.gamma_multiply(b)),
+                    (o[1] + i, clear),
+                    (o[0] + i, clear),
+                ] {
+                    mesh.colored_vertex(point, color);
+                }
+                mesh.add_triangle(0, 1, 2);
+                mesh.add_triangle(0, 2, 3);
+                paint.add(Shape::mesh(mesh));
+            }
+        }
+        7 => {
+            if p.dark {
+                let mut s = 7_u32;
+                for _ in 0..34 {
+                    s = s.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let x = (s >> 8 & 0xffff) as f32 / 65535.;
+                    s = s.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let y = (s >> 8 & 0xffff) as f32 / 65535.;
+                    paint.circle_filled(at(x, y * 0.7), 1.2, Color::WHITE.gamma_multiply(0.5));
+                }
+            } else {
+                for (x, y, r) in [
+                    (0.15, 0.1, 0.16),
+                    (0.82, 0.06, 0.2),
+                    (0.7, 0.5, 0.22),
+                    (0.15, 0.82, 0.18),
+                ] {
+                    paint.circle_filled(at(x, y), w * r, Color::WHITE.gamma_multiply(0.3));
+                }
+            }
+        }
+        8 => {
+            for (x, y, r) in [(0.0, 0.0, 0.5), (1.0, 0.45, 0.4), (0.1, 1.0, 0.45)] {
+                paint.circle_filled(at(x, y), w * r, p.glow.gamma_multiply(0.45));
+            }
+        }
+        9 => {
+            for (shift, color, scale) in [(0., p.accent, 1.), (5.5, p.danger, 0.8)] {
+                let mut y = rect.top() + 6. + shift;
+                while y < rect.top() + h * 0.5 {
+                    let size = 2.6 * scale * (1. - (y - rect.top()) / (h * 0.5));
+                    let mut x = rect.left() + 6. + shift;
+                    while x < rect.right() {
+                        paint.circle_filled(pos2(x, y), size, color.gamma_multiply(0.3));
+                        x += 11.;
+                    }
+                    y += 11.;
+                }
+            }
+        }
+        10 => {
+            grid(16., 0.5, p.ink.gamma_multiply(0.09));
+            grid(80., 0.9, p.ink.gamma_multiply(0.2));
+        }
+        _ => {}
+    }
 }
 
 pub fn symbol(ui: &Ui, center: Pos2, icon: usize, ink: Color) {

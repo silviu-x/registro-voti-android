@@ -19,7 +19,14 @@ impl App {
             "Molto grande" => 1.30,
             _ => 1.,
         };
-        let scale = (system_scale * multiplier).clamp(0.85, 2.6);
+        // Handwriting faces have a small x-height, so they get a little more size.
+        let face = [1., 1.18, 1.08, 1., 1., 1., 1., 1., 1., 0.96, 1.04, 1.][DESIGN_IDS
+            .iter()
+            .position(|d| *d == self.design)
+            .unwrap_or(0)];
+        let scale = (system_scale * multiplier * face).clamp(0.85, 2.6);
+        let fonts_key = egui::Id::new("fonts-for");
+        let fonts_for: Option<String> = ctx.data(|d| d.get_temp(fonts_key));
         let mut kit = Kit {
             p,
             scale,
@@ -28,7 +35,17 @@ impl App {
             animate,
             click_rect: None,
             sound: None,
+            display_ok: fonts_for.is_some(),
         };
+        if fonts_for.as_deref() != Some(self.design.as_str()) {
+            let n = DESIGN_IDS
+                .iter()
+                .position(|d| *d == self.design)
+                .unwrap_or(0);
+            ctx.set_fonts(super::fonts::definitions(n));
+            ctx.data_mut(|d| d.insert_temp(fonts_key, self.design.clone()));
+            ctx.request_repaint();
+        }
         if ctx.style().visuals.dark_mode != p.dark {
             ctx.set_visuals(if p.dark {
                 Visuals::dark()
@@ -159,7 +176,7 @@ impl App {
                     pos2(viewport.min.x + 8., viewport.bottom() - h - 4.),
                     vec2(width - 16., h),
                 );
-                ui.painter().rect_filled(area, 14, p.accent);
+                ui.painter().rect_filled(area, p.r_ctl, p.accent);
                 ui.painter()
                     .galley(area.center() - text.size() * 0.5, text, p.on_accent);
                 kit.node(ui, area, "text", msg);

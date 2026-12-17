@@ -1,4 +1,5 @@
 mod calendar;
+mod fonts;
 mod forms;
 mod kit;
 mod popup;
@@ -15,6 +16,7 @@ use egui::{
     pos2, vec2, Align2, CentralPanel, Context, FontId, Frame, Layout, Rect, ScrollArea, Sense, Ui,
     UiBuilder, Visuals,
 };
+pub use fonts::set_system_font;
 pub use kit::{FrameOutput, Node};
 use kit::{Kit, Palette, DESIGN_IDS, DESIGN_INFO};
 use serde_json::{json, Value};
