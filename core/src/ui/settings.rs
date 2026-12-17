@@ -130,11 +130,26 @@ impl App {
                 self.light = i == 1;
                 self.appearance("Tema", if self.light { "Chiaro" } else { "Scuro" });
             }
-            if k.button(ui, &format!("Gradiente · {}", self.gradient)) {
+            let n = DESIGN_IDS
+                .iter()
+                .position(|d| *d == self.design)
+                .unwrap_or(0);
+            if k.button(ui, &format!("Grafica · {}", DESIGN_INFO[n].0)) {
+                self.push(Panel::Pick(Pick::Design));
+            }
+            if n == 0 && k.button(ui, &format!("Gradiente · {}", self.gradient)) {
                 self.push(Panel::Pick(Pick::Gradient));
             }
             if k.button(ui, &format!("Testo · {}", self.size)) {
                 self.push(Panel::Pick(Pick::Size));
+            }
+            k.sub(ui, "Suoni dei pulsanti");
+            if let Some(i) = k.segments(ui, &["Spenti", "Accesi"], usize::from(self.sound)) {
+                self.sound = i == 1;
+                self.appearance("Suoni", if self.sound { "on" } else { "off" });
+            }
+            if self.sound && k.button(ui, &format!("Volume · {}", self.volume)) {
+                self.push(Panel::Pick(Pick::Volume));
             }
         });
         k.p.card().show(ui, |ui| {

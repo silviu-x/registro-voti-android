@@ -1,4 +1,5 @@
 mod calendar;
+mod fonts;
 mod forms;
 mod kit;
 mod popup;
@@ -15,8 +16,9 @@ use egui::{
     pos2, vec2, Align2, CentralPanel, Context, FontId, Frame, Layout, Rect, ScrollArea, Sense, Ui,
     UiBuilder, Visuals,
 };
+pub use fonts::set_system_font;
 pub use kit::{FrameOutput, Node};
-use kit::{Kit, Palette};
+use kit::{Kit, Palette, DESIGN_IDS, DESIGN_INFO};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -43,6 +45,8 @@ enum Pick {
     Ocr(usize),
     Gradient,
     Size,
+    Design,
+    Volume,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -61,6 +65,7 @@ enum Panel {
     Restore,
     EraseAccount,
     Update,
+    News,
     Message,
 }
 
@@ -191,6 +196,10 @@ pub struct App {
     version: String,
     today: String,
     gradient: String,
+    design: String,
+    design_news: bool,
+    sound: bool,
+    volume: String,
     light: bool,
     size: String,
     register: Register,
@@ -236,6 +245,9 @@ impl App {
     }
 
     fn push(&mut self, panel: Panel) {
+        if panel.is_popup() && self.sound {
+            self.send(json!({"op":"sound","kind":"open"}));
+        }
         self.stack.push(panel);
     }
     fn close(&mut self) {
@@ -465,6 +477,10 @@ impl App {
                 self.version = string("version");
                 self.light = event["theme"] == "Chiaro";
                 self.gradient = string("gradient");
+                self.design = string("design");
+                self.design_news = event["designnews"] == "new";
+                self.sound = event["sound"] == "on";
+                self.volume = string("volume");
                 self.size = string("size");
                 self.today = string("today");
             }

@@ -13,13 +13,20 @@ impl App {
         animate: bool,
         top_inset: f32,
     ) -> FrameOutput {
-        let p = Palette::new(self.light, &self.gradient);
+        let p = Palette::design(&self.design, self.light, &self.gradient);
         let multiplier = match self.size.as_str() {
             "Grande" => 1.15,
             "Molto grande" => 1.30,
             _ => 1.,
         };
-        let scale = (system_scale * multiplier).clamp(0.85, 2.6);
+        // Handwriting faces have a small x-height, so they get a little more size.
+        let face = [1., 1.18, 1.08, 1., 1., 1., 1., 1., 1., 0.96, 1.04, 1.][DESIGN_IDS
+            .iter()
+            .position(|d| *d == self.design)
+            .unwrap_or(0)];
+        let scale = (system_scale * multiplier * face).clamp(0.85, 2.6);
+        let fonts_key = egui::Id::new("fonts-for");
+        let fonts_for: Option<String> = ctx.data(|d| d.get_temp(fonts_key));
         let mut kit = Kit {
             p,
             scale,
@@ -27,7 +34,18 @@ impl App {
             resized,
             animate,
             click_rect: None,
+            sound: None,
+            display_ok: fonts_for.is_some(),
         };
+        if fonts_for.as_deref() != Some(self.design.as_str()) {
+            let n = DESIGN_IDS
+                .iter()
+                .position(|d| *d == self.design)
+                .unwrap_or(0);
+            ctx.set_fonts(super::fonts::definitions(n));
+            ctx.data_mut(|d| d.insert_temp(fonts_key, self.design.clone()));
+            ctx.request_repaint();
+        }
         if ctx.style().visuals.dark_mode != p.dark {
             ctx.set_visuals(if p.dark {
                 Visuals::dark()
@@ -43,6 +61,16 @@ impl App {
         });
         if !self.update.is_empty() && self.accepted && self.stack.is_empty() && !self.busy {
             self.push(Panel::Update);
+        }
+        if self.design_news
+            && self.accepted
+            && self.stack.is_empty()
+            && !self.busy
+            && self.update.is_empty()
+        {
+            self.design_news = false;
+            self.appearance("DesignNews", "seen");
+            self.push(Panel::News);
         }
         let top = self.stack.last().copied();
         let popup = top.filter(|p| p.is_popup());
@@ -148,7 +176,7 @@ impl App {
                     pos2(viewport.min.x + 8., viewport.bottom() - h - 4.),
                     vec2(width - 16., h),
                 );
-                ui.painter().rect_filled(area, 14, p.accent);
+                ui.painter().rect_filled(area, p.r_ctl, p.accent);
                 ui.painter()
                     .galley(area.center() - text.size() * 0.5, text, p.on_accent);
                 kit.node(ui, area, "text", msg);
@@ -248,6 +276,9 @@ impl App {
             kit.out.note = None;
             ctx.request_repaint();
         }
+        if let Some(kind) = kit.sound.take().filter(|_| self.sound) {
+            self.send(json!({"op":"sound","kind":kind}));
+        }
         kit.out
     }
 
@@ -301,6 +332,7 @@ impl App {
             );
             kit.node(ui, r, if active { "selected" } else { "button" }, TABS[i]);
             if hit.clicked() {
+                kit.sound = Some("tab");
                 clicked = Some(i);
             }
         }
@@ -322,6 +354,18 @@ impl App {
                 Panel::ScanEmpty(recognized) => self.scan_empty(ui, kit, recognized),
                 Panel::Calendar => self.cutoff_calendar(ui, kit),
                 Panel::Pick(pick) => self.pick(ui, kit, pick),
+                Panel::News => {
+                    kit.title(ui, "Nuove grafiche");
+                    kit.body(ui, "Ora puoi scegliere tra 12 grafiche, ognuna con tema chiaro e scuro. Trovi anche suoni opzionali, uno stile per grafica.");
+                    kit.sub(ui, "Impostazioni › Aspetto");
+                    if kit.primary(ui, "Scegli la grafica") {
+                        self.close();
+                        self.push(Panel::Pick(Pick::Design));
+                    }
+                    if kit.button(ui, "Più tardi") {
+                        self.close();
+                    }
+                }
                 Panel::Message => {
                     kit.title(ui, &self.message);
                     if kit.primary(ui, "OK") {
@@ -369,11 +413,19 @@ impl App {
             });
             if tab != 5 {
                 let (r, hit) = ui.allocate_exact_size(vec2(48., 48.), Sense::click());
-                kit.press_fill(ui, r, 16, &hit, kit.p.accent, kit.p.on_accent);
+                kit.press_fill(
+                    ui,
+                    r,
+                    kit.p.r_ctl.max(6) + 2,
+                    &hit,
+                    kit.p.accent,
+                    kit.p.on_accent,
+                );
                 kit::symbol(ui, r.center(), 6, kit.p.on_accent);
                 kit.node(ui, r, "button", "+ Nuovo voto");
                 if hit.clicked() {
                     kit.click_rect = Some(r);
+                    kit.sound = Some("click");
                     self.edit(None);
                 }
             }

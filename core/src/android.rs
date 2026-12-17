@@ -51,6 +51,7 @@ impl Renderer {
         let painter = Painter::new(Arc::new(gl), "", None, false).unwrap();
         let ctx = Context::default();
         if let Ok(bytes) = std::fs::read("/system/fonts/Roboto-Regular.ttf") {
+            crate::ui::set_system_font(bytes.clone());
             let mut fonts = egui::FontDefinitions::default();
             fonts.font_data.insert(
                 "android".into(),
